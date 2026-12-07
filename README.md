@@ -1,25 +1,17 @@
 # 🎬 VietStream — Addon phim Việt cho Nuvio / Stremio
 
-## Movie App: giao diện web và Android
+## Movie App: web, PWA và Android
 
-Giao diện xem phim chạy cùng máy chủ Node.js tại `/app` (trang `/` tự chuyển tới đó). Các API catalog, tìm kiếm, chi tiết, nguồn phát và HLS proxy đều nằm trong cùng dịch vụ. Mã Android WebView nằm ở `android/`; mở thư mục này bằng Android Studio để build APK. Ứng dụng Android tự mở `https://movie-app-vietstream.onrender.com/app`, không cần nhập địa chỉ máy chủ.
+Mở [VietStream](https://movie-app-vietstream.onrender.com/app) để xem trực tiếp. Trên Android, mở bằng Chrome rồi chọn **Cài app**. Trên iPhone, mở bằng Safari rồi chọn **Chia sẻ → Thêm vào Màn hình chính**. PWA đã cài nhận giao diện web mới khi mở lại có mạng.
 
-### Cập nhật tự động
+APK Android đã cài cũng tải giao diện từ cùng địa chỉ Render. Các thay đổi giao diện và API không yêu cầu cài lại APK. Nếu sửa mã native trong **android/**, workflow **Build Android APK** có thể chạy thủ công để tạo bản debug phục vụ kiểm thử.
 
-GitHub Actions (`.github/workflows/ci.yml`) kiểm tra máy chủ và build APK debug sau mỗi lần push lên `main`. File APK của từng lần build nằm ở mục **Actions → Build and verify → Artifacts**. Render tự triển khai mã web/API sau mỗi commit trên `main` nhờ `autoDeployTrigger: commit` trong `render.yaml`.
+### GitHub Actions và Render
 
-APK v1.5 có trên [GitHub Releases](https://github.com/vin371/Movie-App/releases/tag/v1.5) sau khi workflow `Publish Android APK` hoàn tất. Link tải trực tiếp ổn định từ Render là `https://movie-app-vietstream.onrender.com/download/VietStream.apk` sau khi Render triển khai commit chứa file APK.
+GitHub Actions chạy kiểm tra cú pháp, kiểm thử phát phim và kiểm tra các điểm truy cập web trên PR hoặc khi push lên **main**. Render tự triển khai nhánh **main** sau khi các kiểm tra GitHub thành công. Web Service và PWA dùng cùng máy chủ Node.js với API.
 
-APK Android tải giao diện trực tiếp từ URL Render mỗi lần mở ứng dụng, vì vậy **thay đổi giao diện/API không yêu cầu tải APK lại**. Các thay đổi mã Android, quyền ứng dụng hoặc icon vẫn cần cài APK mới (hoặc phân phối qua cửa hàng ứng dụng). APK debug từ GitHub Actions chỉ phục vụ kiểm thử; khóa ký debug của CI khác khóa ký trên máy lập trình, nên không dùng để cập nhật đè bản debug cũ.
-
-### Deploy lên Render
-
-1. Kết nối repo `vin371/Movie-App` với Render.
-2. Chọn **New → Blueprint**, chọn nhánh `main`; Render đọc `render.yaml` ở gốc repo để tạo Web Service Node tại Singapore.
-3. Sau khi deploy thành công, mở URL `https://<ten-dich-vu>.onrender.com/app`. Kiểm tra `/manifest.json` để xác nhận API hoạt động.
-4. Cài APK v1.5; ứng dụng tự kết nối URL Render ở trên. Mỗi lần push lên `main`, Render sẽ tự triển khai lại.
-
-Có thể tạo **New → Web Service** thủ công với build command `npm ci`, start command `npm start`, health check path `/manifest.json`.
+- Dịch vụ quản lý qua Blueprint đọc **autoDeployTrigger: checksPass** từ **render.yaml**.
+- Với Web Service tạo thủ công, liên kết **vin371/Movie-App** nhánh **main** và đặt **Settings → Auto-Deploy → After CI Checks Pass**. Dùng build command **npm ci**, start command **npm start** và health check path **/manifest.json**.
 
 Phần API/addon ban đầu dựa trên dự án `henryhnguy/vietstream-nuvio-addon`; giao diện web và phần Android được bổ sung trong repo này.
 

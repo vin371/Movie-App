@@ -1,18 +1,40 @@
-const CACHE = 'vietstream-shell-v2';
+const CACHE = 'vietstream-shell-v3';
 const SHELL = ['/app', '/mobile-app.css', '/mobile-app.js', '/pwa/install.js'];
-self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL))));
-self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
-self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('vietstream-shell-') && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim())));
+
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await cache.addAll(SHELL.map(path => new Request(path, { cache: 'reload' })));
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key.startsWith('vietstream-shell-') && key !== CACHE).map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
-  // Never cache movie streams, API responses or third-party media.
-  if (!SHELL.includes(url.pathname)) return;
-  event.respondWith(fetch(event.request).then(response => {
-    if (response.ok) {
-      const copy = response.clone();
-      event.waitUntil(caches.open(CACHE).then(cache => cache.put(event.request, copy)));
-    }
-    return response;
-  }).catch(async () => (await caches.match(event.request)) || Response.error()));
+  const path = url.pathname === '/app/1' ? '/app' : url.pathname;
+  // Keep API responses and streams outside the offline cache.
+  if (!SHELL.includes(path)) return;
+
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    let response;
+    try {
+      response = await fetch(event.request, { cache: 'no-cache' });
+      if (response.ok) {
+        await cache.put(path, response.clone()).catch(() => {});
+        return response;
+      }
+      if (response.status < 500) return response;
+    } catch { /* Fall back to the last available shell when offline. */ }
+    return (await cache.match(path)) || response || Response.error();
+  })());
 });

@@ -2,6 +2,10 @@ const app = document.getElementById('app-content');
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const api = async path => { const response = await fetch(path); if (!response.ok) throw Error(`API ${response.status}`); return response.json(); };
 
+const icon = name => `<svg class="icon" aria-hidden="true"><use href="#icon-${name}"/></svg>`;
+const libraryLabel = inLibrary => `${icon(inLibrary ? 'check' : 'bookmark')}${inLibrary ? 'Đã lưu' : 'Lưu vào tủ phim'}`;
+const loading = message => `<div class="loading" role="status">${escapeHtml(message)}</div>`;
+
 // Quản lý state tập trung
 const state = {
   view: 'home',
@@ -39,7 +43,10 @@ function renderEpisodes(page) {
     return;
   }
   const videos = episodeVideos();
-  if (!videos.length) { target.innerHTML = '<p class="notice">Chưa có tập cho chế độ này.</p>'; return; }
+  if (!videos.length) {
+    target.innerHTML = state.current?.type === 'series' ? '<p class="notice">Chưa có tập cho chế độ này.</p>' : '';
+    return;
+  }
   const last = watchedEpisode()?.id;
   const selected = videos.findIndex(v => v.id === last);
   const pages = Math.ceil(videos.length / 25);
@@ -47,6 +54,7 @@ function renderEpisodes(page) {
   state.episodePage = currentPage;
   const start = currentPage * 25;
   target.innerHTML = `
+    <div class="episode-panel">
     <div class="section-head"><h2>Chọn tập phim</h2><small>${videos.length} tập</small></div>
     <div class="episode-tools">
       ${selected >= 0 ? `<button class="primary" data-action="streams" data-id="${escapeHtml(last)}">▶ Xem tiếp: ${escapeHtml(videos[selected].title || `Tập ${selected + 1}`)}</button>` : ''}
@@ -54,7 +62,8 @@ function renderEpisodes(page) {
       <label>Khoảng tập <select id="episode-range" aria-label="Chọn khoảng tập">${Array.from({length: pages}, (_, i) => `<option value="${i}" ${i === currentPage ? 'selected' : ''}>${i * 25 + 1}–${Math.min((i + 1) * 25, videos.length)}</option>`).join('')}</select></label>
     </div>
     <div class="episode-grid">${videos.slice(start, start + 25).map((v, i) => `<button class="episode-chip ${v.id === last ? 'is-current' : ''}" data-action="streams" data-id="${escapeHtml(v.id)}" ${v.id === last ? 'aria-current="true"' : ''}><small>Tập</small><span>${escapeHtml(v.episode || String(v.title || "").match(/\d+/)?.[0] || start + i + 1)}</span>${v.id === last ? '<small>Đang xem</small>' : ''}</button>`).join('')}</div>
-    <div class="episode-pages"><button class="secondary" data-action="episode-prev" ${currentPage === 0 ? 'disabled' : ''}>← Trước</button><span>${start + 1}–${Math.min(start + 25, videos.length)} / ${videos.length}</span><button class="secondary" data-action="episode-next" ${currentPage === pages - 1 ? 'disabled' : ''}>Sau →</button></div>`;
+    <div class="episode-pages"><button class="secondary" data-action="episode-prev" ${currentPage === 0 ? 'disabled' : ''}>← Trước</button><span>${start + 1}–${Math.min(start + 25, videos.length)} / ${videos.length}</span><button class="secondary" data-action="episode-next" ${currentPage === pages - 1 ? 'disabled' : ''}>Sau →</button></div>
+    </div>`;
   document.getElementById('episode-range').onchange = e => renderEpisodes(Number(e.target.value));
   document.getElementById('episode-jump').onsubmit = e => {
     e.preventDefault();
@@ -74,7 +83,7 @@ function episodeVideos() {
 
 async function prepareAudioPicker(movie) {
   const target = document.getElementById('audio-picker');
-  target.innerHTML = '<p class="notice">Đang tải chế độ xem…</p>';
+  target.innerHTML = loading('Đang tải chế độ xem…');
   try {
     let modes = [...new Set((movie.audioVersions || []).map(item => audioMode({name:item.name})))];
     if (!modes.length) {
@@ -86,7 +95,14 @@ async function prepareAudioPicker(movie) {
     state.audioModes = modes;
     const previous = readStored(`vietstream-audio:${movie.id}`, null);
     state.selectedAudio = modes.includes(previous?.audio) ? previous.audio : modes.length === 1 ? modes[0] : '';
-    target.innerHTML = `<div class="audio-choice"><label for="audio-mode">1. Chọn chế độ xem</label><select id="audio-mode"><option value="">Chọn Vietsub / Lồng tiếng…</option>${modes.map(mode => `<option value="${escapeHtml(mode)}" ${mode === state.selectedAudio ? 'selected' : ''}>${escapeHtml(mode)}</option>`).join('')}</select><small>${modes.length ? 'Chọn chế độ trước, sau đó bấm tập để xem ngay.' : 'Chưa có chế độ xem khả dụng.'}</small></div>`;
+    target.innerHTML = `
+      <div class="audio-choice">
+        <div><label for="audio-mode">Âm thanh</label><small>${modes.length ? 'Chọn phiên bản bạn muốn xem.' : 'Chưa có phiên bản khả dụng.'}</small></div>
+        <select id="audio-mode" ${modes.length ? '' : 'disabled'}>
+          <option value="">Chọn phiên bản</option>
+          ${modes.map(mode => `<option value="${escapeHtml(mode)}" ${mode === state.selectedAudio ? 'selected' : ''}>${escapeHtml(mode)}</option>`).join('')}
+        </select>
+      </div>`;
     const apply = () => {
       const button = document.getElementById('movie-play');
       button.disabled = !state.selectedAudio;
@@ -109,7 +125,7 @@ async function prepareAudioPicker(movie) {
 
 const saved = () => { try { return JSON.parse(localStorage.getItem('vietstream-library') || '[]'); } catch { return []; } };
 const save = items => localStorage.setItem('vietstream-library', JSON.stringify(items));
-const status = (message) => { app.innerHTML = `<div class="loading">${escapeHtml(message)}</div>`; };
+const status = message => { app.innerHTML = loading(message); };
 const error = (e) => { app.innerHTML = `<div class="page"><h1 class="page-title">Không tải được nội dung</h1><p class="notice">${escapeHtml(e.message)}</p><button class="primary" data-action="home">Thử lại</button></div>`; };
 
 // 1. Chống tắt màn hình khi đang phát video
@@ -151,11 +167,18 @@ function setView(view, push = true) {
       view: state.view, 
       lastDetail: state.lastDetail ? { ...state.lastDetail } : null,
       searchQuery: state.searchQuery,
-      searchResults: state.searchResults ? [...state.searchResults] : []
+      searchResults: [...state.searchResults],
+      searchResultQuery: state.searchResultQuery
     });
   }
   state.view = view;
-  document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  const request = state.viewRequest = (state.viewRequest || 0) + 1;
+  document.querySelectorAll('nav [data-view]').forEach(button => {
+    const active = button.dataset.view === view;
+    button.classList.toggle('active', active);
+    if (active) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  });
   window.scrollTo(0, 0);
 
   if (view === 'player') {
@@ -163,6 +186,7 @@ function setView(view, push = true) {
   } else {
     releaseWakeLock();
   }
+  return request;
 }
 
 function goBack() {
@@ -188,6 +212,7 @@ function goBack() {
   if (prev.view === 'search') {
     state.searchQuery = prev.searchQuery ?? state.searchQuery;
     state.searchResults = prev.searchResults || state.searchResults;
+    state.searchResultQuery = prev.searchResultQuery;
     search(false);
   } else if (prev.view === 'series') {
     series(false);
@@ -209,7 +234,26 @@ window.handleAndroidBack = function() {
 };
 
 function card(item) {
-  return `<button class="card" data-action="detail" data-id="${escapeHtml(item.id)}" data-type="${escapeHtml(item.type || 'movie')}"><img class="poster" src="${escapeHtml(item.poster || item.background || '')}" alt="" loading="lazy"><div class="card-body"><div class="card-title">${escapeHtml(item.name)}</div><div class="card-info">${escapeHtml(item.releaseInfo || item.year || 'Phim')}</div></div></button>`;
+  const poster = item.poster || item.background;
+  return `
+    <button class="card" data-action="detail" data-id="${escapeHtml(item.id)}" data-type="${escapeHtml(item.type || 'movie')}">
+      <div class="poster-frame">
+        ${poster ? `<img class="poster" src="${escapeHtml(poster)}" alt="" loading="lazy" decoding="async">` : '<div class="poster"></div>'}
+        <span class="card-play">${icon('play')}</span>
+      </div>
+      <div class="card-body">
+        <div class="card-title">${escapeHtml(item.name)}</div>
+        <div class="card-info">${escapeHtml(item.releaseInfo || item.year || (item.type === 'series' ? 'Phim bộ' : 'Phim lẻ'))}</div>
+      </div>
+    </button>`;
+}
+
+function movieRail(title, items) {
+  if (!items.length) return '';
+  return `<section aria-label="${title}">
+    <div class="section-head"><h2>${title}</h2></div>
+    <div class="rail">${items.map(card).join('')}</div>
+  </section>`;
 }
 
 const catalog = async (type, id) => { 
@@ -221,58 +265,55 @@ const catalog = async (type, id) => {
 };
 
 async function home(push = true) {
-  setView('home', push);
-  status('Đang tải phim...');
-  try {
-    const [featured, other, seriesList] = await Promise.all([
-      catalog('movie', 'kkphim-phim-le'),
-      catalog('movie', 'phim4k-phim-le'),
-      catalog('series', 'kkphim-phim-bo')
-    ]);
-    state.items = [...featured, ...other, ...seriesList];
-    const hero = featured[0] || other[0];
-    if (!hero) {
-      app.innerHTML = '<div class="empty">Hiện chưa có dữ liệu phim từ các nguồn.</div>';
-      return;
-    }
-    app.innerHTML = `
-      <section class="hero">
-        <img class="hero-image" src="${escapeHtml(hero.background || hero.poster)}" alt="">
-        <div class="hero-content">
-          <div class="eyebrow">Phim nổi bật · ${escapeHtml(hero.releaseInfo || hero.year)}</div>
-          <h1>${escapeHtml(hero.name)}</h1>
-          <p>Phim mượt mà không quảng cáo. Bấm nút toàn màn hình tích hợp trong video để trải nghiệm xem phim hoàn hảo nhất.</p>
-          <div class="actions">
-            <button class="primary" data-action="detail" data-id="${escapeHtml(hero.id)}" data-type="${escapeHtml(hero.type || 'movie')}">▶ Xem ngay</button>
-            <button class="secondary" data-action="library-toggle" data-id="${escapeHtml(hero.id)}">＋ Tủ phim</button>
-          </div>
-        </div>
-      </section>
-      <section>
-        <div class="section-head"><h2>Phim mới cập nhật</h2><small>KKphim Fast VN</small></div>
-        <div class="grid">${featured.map(card).join('')}</div>
-      </section>
-      <section>
-        <div class="section-head"><h2>Khám phá thêm</h2><small>Phim4K</small></div>
-        <div class="grid">${other.map(card).join('')}</div>
-      </section>
-      <section>
-        <div class="section-head"><h2>Phim bộ</h2><small>KKphim</small></div>
-        <div class="grid">${seriesList.slice(0, 10).map(card).join('')}</div>
-      </section>
-    `;
-  } catch (e) {
-    error(e);
+  const request = setView('home', push);
+  status('Đang tải phim…');
+  const [featured, other, seriesList] = await Promise.all([
+    catalog('movie', 'kkphim-phim-le'),
+    catalog('movie', 'phim4k-phim-le'),
+    catalog('series', 'kkphim-phim-bo')
+  ]);
+  if (request !== state.viewRequest) return;
+  state.items = [...featured, ...other, ...seriesList];
+  const hero = state.items[0];
+  if (!hero) {
+    app.innerHTML = `<div class="page"><h1 class="page-title">Khám phá</h1><div class="empty">
+      <p>Hiện chưa tải được danh sách phim.</p><button class="primary" data-action="home">Thử lại</button>
+    </div></div>`;
+    return;
   }
+  const inLibrary = saved().some(item => item.id === hero.id);
+  const artwork = hero.background || hero.poster;
+  app.innerHTML = `
+    <section class="hero">
+      ${artwork ? `<img class="hero-image" src="${escapeHtml(artwork)}" alt="" fetchpriority="high">` : ''}
+      <div class="hero-content">
+        <div class="eyebrow">Phim nổi bật</div>
+        <h1>${escapeHtml(hero.name)}</h1>
+        <div class="meta-line">
+          <span class="meta-tag">${hero.type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</span>
+          <span>${escapeHtml(hero.releaseInfo || hero.year || '')}</span>
+        </div>
+        ${hero.description ? `<p class="hero-copy">${escapeHtml(hero.description)}</p>` : ''}
+        <div class="actions">
+          <button class="primary" data-action="detail" data-id="${escapeHtml(hero.id)}" data-type="${escapeHtml(hero.type || 'movie')}">${icon('play')}Xem phim</button>
+          <button class="secondary" data-action="library-toggle" aria-pressed="${inLibrary}" data-id="${escapeHtml(hero.id)}">${libraryLabel(inLibrary)}</button>
+        </div>
+      </div>
+    </section>
+    ${movieRail('Mới cập nhật', featured)}
+    ${movieRail('Phim bộ', seriesList.slice(0, 12))}
+    ${movieRail('Khám phá thêm', other)}
+  `;
 }
 
 async function series(push = true) {
-  setView('series', push);
-  status('Đang tải phim bộ...');
+  const request = setView('series', push);
+  status('Đang tải phim bộ…');
   try {
     const items = await catalog('series', 'kkphim-phim-bo');
-    state.items.push(...items);
-    app.innerHTML = `<div class="page"><h1 class="page-title">Phim bộ</h1><p class="page-subtitle">Chọn phim để xem danh sách tập và nguồn phát.</p>${items.length ? `<div class="grid">${items.map(card).join('')}</div>` : '<div class="empty">Chưa có phim bộ từ nguồn hiện tại.</div>'}</div>`;
+    if (request !== state.viewRequest) return;
+    state.items = items;
+    app.innerHTML = `<div class="page"><h1 class="page-title">Phim bộ</h1><p class="page-subtitle">${items.length ? `${items.length} phim` : ''}</p>${items.length ? `<div class="grid">${items.map(card).join('')}</div>` : '<div class="empty">Chưa có phim bộ từ nguồn hiện tại.</div>'}</div>`;
   } catch (e) {
     error(e);
   }
@@ -281,7 +322,7 @@ async function series(push = true) {
 function library(push = true) {
   setView('library', push);
   const items = saved();
-  app.innerHTML = `<div class="page"><h1 class="page-title">Tủ phim</h1><p class="page-subtitle">Các phim bạn đã lưu trên thiết bị này.</p>${items.length ? `<div class="grid">${items.map(card).join('')}</div>` : '<div class="empty">Tủ phim còn trống. Mở chi tiết phim và chọn “Lưu vào tủ phim”.</div>'}</div>`;
+  app.innerHTML = `<div class="page"><h1 class="page-title">Tủ phim</h1><p class="page-subtitle">${items.length ? `${items.length} phim đã lưu` : 'Phim lưu trên thiết bị này.'}</p>${items.length ? `<div class="grid">${items.map(card).join('')}</div>` : `<div class="empty">${icon('bookmark')}<p>Tủ phim còn trống. Mở chi tiết phim và chọn “Lưu vào tủ phim”.</p><button class="primary" data-action="home">Khám phá phim</button></div>`}</div>`;
 }
 
 function search(push = true) {
@@ -290,16 +331,19 @@ function search(push = true) {
   app.innerHTML = `
     <div class="page">
       <h1 class="page-title">Tìm kiếm</h1>
-      <p class="page-subtitle">Tìm phim nhanh qua KKphim, Phim4K, NguonC.</p>
-      <input class="search-input" id="search-box" placeholder="Nhập tên phim..." autocomplete="off" value="${escapeHtml(prevQuery)}">
+      <label class="search-control">
+        ${icon('search')}
+        <input type="search" class="search-input" id="search-box" aria-label="Tên phim" placeholder="Nhập tên phim…" autocomplete="off" value="${escapeHtml(prevQuery)}">
+      </label>
       <div id="search-results"></div>
     </div>
   `;
   const input = document.getElementById('search-box');
   const output = document.getElementById('search-results');
+  output.innerHTML = searchPrompt;
 
-  if (state.searchResults && state.searchResults.length > 0) {
-    output.innerHTML = `<div class="grid">${state.searchResults.map(card).join('')}</div>`;
+  if (state.searchResults.length && state.searchResultQuery === prevQuery.trim()) {
+    output.innerHTML = searchResults(state.searchResults);
   }
   else if (prevQuery) runSearch(prevQuery);
 
@@ -308,10 +352,15 @@ function search(push = true) {
     state.searchQuery = input.value;
     writeStored('vietstream-search', input.value);
     clearTimeout(timer);
-    timer = setTimeout(() => runSearch(input.value.trim()), 300);
+    timer = setTimeout(() => {
+      if (input.isConnected) runSearch(input.value.trim());
+    }, 300);
   };
   input.focus();
 }
+
+const searchPrompt = `<div class="empty">${icon('search')}<p>Nhập tên tiếng Việt hoặc tên gốc của phim.</p></div>`;
+const searchResults = items => `<p class="search-count" role="status">${items.length} kết quả</p><div class="grid">${items.map(card).join('')}</div>`;
 
 async function runSearch(query) {
   state.searchQuery = query;
@@ -320,10 +369,10 @@ async function runSearch(query) {
   if (!output) return;
   if (!query) {
     state.searchResults = [];
-    output.replaceChildren();
+    output.innerHTML = searchPrompt;
     return;
   }
-  output.innerHTML = '<div class="loading">Đang tìm kiếm phim...</div>';
+  output.innerHTML = loading('Đang tìm phim…');
   
   const configs = [
     ['movie', 'kkphim-phim-le'],
@@ -341,7 +390,7 @@ async function runSearch(query) {
       }
     }));
 
-    if (document.getElementById('search-box')?.value.trim() !== query) return;
+    if (!output.isConnected || document.getElementById('search-box')?.value.trim() !== query) return;
     
     const map = new Map();
     results.flat().forEach(item => {
@@ -349,19 +398,21 @@ async function runSearch(query) {
     });
     const items = Array.from(map.values());
 
+    state.searchResultQuery = query;
     state.searchResults = items;
     state.items.push(...items);
-    output.innerHTML = items.length ? `<div class="grid">${items.map(card).join('')}</div>` : '<div class="empty">Không tìm thấy phim phù hợp. Hãy thử tên khác.</div>';
+    output.innerHTML = items.length ? searchResults(items) : '<div class="empty">Không tìm thấy phim phù hợp. Hãy thử tên khác.</div>';
   } catch {
     output.innerHTML = '<div class="empty">Lỗi kết nối khi tìm kiếm. Vui lòng thử lại.</div>';
   }
 }
 
 async function detail(type, id, push = true) {
-  setView('detail', push);
+  const request = setView('detail', push);
   status('Đang tải chi tiết phim...');
   try {
     const { meta: m } = await api(`/meta/${type}/${encodeURIComponent(id)}.json`);
+    if (request !== state.viewRequest) return;
     state.current = m;
     state.audioModes = [];
     state.selectedAudio = '';
@@ -369,18 +420,21 @@ async function detail(type, id, push = true) {
     const inLibrary = saved().some(x => x.id === m.id);
     app.innerHTML = `
       <div class="page">
-        <button class="back" data-action="back" style="font-size:16px; font-weight:700; cursor:pointer;">← Quay lại</button>
+        <button class="back" data-action="back">${icon('back')}Quay lại</button>
         <div class="detail">
-          <img class="detail-poster" src="${escapeHtml(m.poster || m.background)}" alt="">
-          <div>
+          ${m.poster || m.background ? `<img class="detail-poster" src="${escapeHtml(m.poster || m.background)}" alt="">` : '<div class="detail-poster"></div>'}
+          <div class="detail-heading">
             <div class="eyebrow">${type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</div>
             <h1>${escapeHtml(m.name)}</h1>
-            <div class="meta-line">${escapeHtml(m.releaseInfo || m.year || '')} ${m.runtime ? `· ${escapeHtml(m.runtime)}` : ''}</div>
-            <p class="description">${escapeHtml(m.description || 'Chưa có mô tả.')}</p>
-            <div class="actions">
-              <button id="movie-play" disabled class="primary" data-action="streams" data-id="${escapeHtml(watchedEpisode()?.id || m.videos?.[0]?.id || m.id)}">▶ Xem phim</button>
-              <button class="secondary" data-action="library-toggle" data-id="${escapeHtml(m.id)}">${inLibrary ? '✓ Đã lưu' : '＋ Lưu vào tủ phim'}</button>
+            <div class="meta-line">
+              ${m.releaseInfo || m.year ? `<span class="meta-tag">${escapeHtml(m.releaseInfo || m.year)}</span>` : ''}
+              ${m.runtime ? `<span>${escapeHtml(m.runtime)}</span>` : ''}
             </div>
+          </div>
+          ${m.description ? `<p class="description">${escapeHtml(m.description)}</p>` : ''}
+          <div class="actions">
+            <button id="movie-play" disabled class="primary" data-action="streams" data-id="${escapeHtml(watchedEpisode()?.id || m.videos?.[0]?.id || m.id)}">${icon('play')}Xem phim</button>
+            <button class="secondary" data-action="library-toggle" aria-pressed="${inLibrary}" data-id="${escapeHtml(m.id)}">${libraryLabel(inLibrary)}</button>
           </div>
         </div>
         <section id="audio-picker"></section>
@@ -390,7 +444,7 @@ async function detail(type, id, push = true) {
     if (m.videos?.length) renderEpisodes();
     prepareAudioPicker(m);
   } catch (e) {
-    error(e);
+    if (request === state.viewRequest) error(e);
   }
 }
 
@@ -422,10 +476,10 @@ async function streams(id, push = true, autoPlay = false) {
   if (!m) return;
   setView('streams', push);
   state.episodeId = id;
-  status('Đang lấy các nguồn phát tốc độ cao...');
+  status('Đang tìm nguồn phát…');
   try {
-      const { streams: available } = await api(`/stream/${m.type || 'movie'}/${encodeURIComponent(id)}.json`);
-      const list = state.selectedAudio ? (available || []).filter(source => audioMode(source) === state.selectedAudio) : available;
+    const { streams: available } = await api(`/stream/${m.type || 'movie'}/${encodeURIComponent(id)}.json`);
+    const list = state.selectedAudio ? (available || []).filter(source => audioMode(source) === state.selectedAudio) : available;
     if (state.view !== 'streams' || state.current !== m || state.episodeId !== id || request !== state.streamRequest) return;
     state.streams = list || [];
     const preference = readStored(`vietstream-audio:${m.id}`, null);
@@ -437,19 +491,21 @@ async function streams(id, push = true, autoPlay = false) {
     }
     app.innerHTML = `
       <div class="page">
-        <button class="back" data-action="detail-back" style="font-size:16px; font-weight:700; cursor:pointer;">← Chi tiết phim</button>
+        <button class="back" data-action="detail-back">${icon('back')}Chi tiết phim</button>
         <h1 class="page-title">${escapeHtml(m.name)}</h1>
-        <p class="page-subtitle">Chọn nguồn phát mượt nhất bên dưới:</p>
+        <p class="page-subtitle">Chọn nguồn phát</p>
         ${list?.length ? `
-          <p class="notice">Chọn phiên bản âm thanh. Lựa chọn được giữ khi chuyển tập.</p>
-          <div class="actions" aria-label="Phiên bản âm thanh">${modes.map(mode => `<button class="secondary" data-action="audio-filter" data-mode="${escapeHtml(mode)}">${escapeHtml(mode)}</button>`).join('')}<button class="secondary" data-action="audio-filter" data-mode="">Tất cả</button></div>
+          ${modes.length > 1 ? `<div class="actions" role="group" aria-label="Lọc theo phiên bản âm thanh">
+            <button class="secondary" data-action="audio-filter" data-mode="" aria-pressed="true">Tất cả</button>
+            ${modes.map(mode => `<button class="secondary" data-action="audio-filter" data-mode="${escapeHtml(mode)}" aria-pressed="false">${escapeHtml(mode)}</button>`).join('')}
+          </div>` : ''}
           <div class="source-list">${list.map((s, i) => `
             <button class="row-button" data-action="play" data-index="${i}" data-audio="${escapeHtml(audioMode(s))}">
               <div>
                 <strong>${escapeHtml(s.name || `Nguồn ${i + 1}`)}</strong>
-                <div style="font-size:12px; color:#9da4af; margin-top:2px;">${escapeHtml(s.title || '')}</div>
+                ${s.title ? `<div class="source-description">${escapeHtml(s.title)}</div>` : ''}
               </div>
-              <span style="color:#e50914; font-size:18px;">▶</span>
+              ${icon('play')}
             </button>
           `).join('')}</div>
         ` : '<div class="empty">Phim này chưa có nguồn phát phù hợp. Hãy thử phim khác.</div>'}
@@ -470,18 +526,15 @@ function play(index, push = true) {
   state.hls?.destroy();
   state.hls = null;
   app.innerHTML = `
-    <div class="page">
-      <button class="back" data-action="streams-back" style="font-size:16px; font-weight:700; cursor:pointer; margin-bottom:12px;">← Chọn nguồn khác</button>
+    <div class="page player-page">
+      <button class="back" data-action="streams-back">${icon('back')}Chọn nguồn khác</button>
       <h1 class="page-title">${escapeHtml(state.current?.name)}</h1>
       <p class="page-subtitle">${escapeHtml(source.name || source.title)}</p>
       
       <div class="player-wrap" id="player-wrap">
-        <!-- Chặn chạm nhầm khi đang khóa -->
         <div class="touch-blocker-overlay" id="touch-blocker"></div>
-        <!-- Nút Khóa màn hình riêng với biểu tượng 🔒 trong lớp điều khiển phủ lên video -->
-        <button class="web-overlay-lock-btn" id="web-overlay-lock" data-action="overlay-lock" aria-label="Khóa màn hình">
-          <div>🔒</div>
-          <span>Khóa</span>
+        <button class="web-overlay-lock-btn" id="web-overlay-lock" data-action="overlay-lock" aria-label="Khóa màn hình" aria-pressed="false">
+          ${icon('lock')}<span>Khóa</span>
         </button>
       </div>
       <p class="notice" id="player-status" hidden></p>
@@ -489,9 +542,6 @@ function play(index, push = true) {
   `;
   const wrap = document.getElementById('player-wrap');
   const statusEl = document.getElementById('player-status');
-  const lockBtn = document.getElementById('web-overlay-lock');
-  const blocker = document.getElementById('touch-blocker');
-
   // Xử lý chạm vào video để hiện nút khóa và tự mờ đi sau 3.5 giây
   const showControlsTemporarily = () => {
     wrap.classList.add('show-lock');
@@ -677,13 +727,15 @@ function toggleOverlayLock() {
   if (state.isLocked) {
     if (lockBtn) {
       lockBtn.classList.add('locked');
-      lockBtn.innerHTML = '<div>🔒</div><span>Đang khóa</span>';
+      lockBtn.setAttribute('aria-pressed', 'true');
+      lockBtn.innerHTML = `${icon('unlock')}<span>Mở khóa</span>`;
     }
     if (blocker) blocker.classList.add('active');
   } else {
     if (lockBtn) {
       lockBtn.classList.remove('locked');
-      lockBtn.innerHTML = '<div>🔒</div><span>Khóa</span>';
+      lockBtn.setAttribute('aria-pressed', 'false');
+      lockBtn.innerHTML = `${icon('lock')}<span>Khóa</span>`;
     }
     if (blocker) blocker.classList.remove('active');
   }
@@ -694,12 +746,12 @@ function toggleLibrary(id) {
   if (!item) return;
   let list = saved();
   list = list.some(x => x.id === id) ? list.filter(x => x.id !== id) : [...list, item];
-  save(list);
-  if (state.view === 'detail') detail(state.lastDetail.type, state.lastDetail.id, false);
-  else if (state.view === 'library') library(false);
-  else {
-    const button = document.querySelector('[data-action="library-toggle"]');
-    if (button) button.textContent = list.some(x => x.id === id) ? '✓ Đã lưu' : '＋ Tủ phim';
+  writeStored('vietstream-library', list);
+  const button = document.querySelector('[data-action="library-toggle"]');
+  if (button?.dataset.id === id) {
+    const inLibrary = list.some(item => item.id === id);
+    button.setAttribute('aria-pressed', String(inLibrary));
+    button.innerHTML = libraryLabel(inLibrary);
   }
 }
 
@@ -716,6 +768,9 @@ document.addEventListener('click', event => {
   else if (action === 'streams') streams(id, true, true);
   else if (action === 'play') play(Number(index));
   else if (action === 'audio-filter') {
+    document.querySelectorAll('[data-action="audio-filter"]').forEach(filter => {
+      filter.setAttribute('aria-pressed', String(filter === button));
+    });
     document.querySelectorAll('[data-audio]').forEach(source => { source.hidden = !!button.dataset.mode && source.dataset.audio !== button.dataset.mode; });
   }
   else if (action === 'episode-prev') renderEpisodes(state.episodePage - 1);

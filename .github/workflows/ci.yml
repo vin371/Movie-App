@@ -1,4 +1,4 @@
-name: VietStream CI/CD Pipeline
+name: VietStream CI
 
 on:
   push:
@@ -8,98 +8,40 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   verify-and-test:
-    name: Verify NodeJS Web App
+    name: Verify web app
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
 
-      - name: Install dependencies
-        run: npm ci
+      - run: npm ci
 
-      - name: Syntax check
+      - name: Check syntax
         run: |
           node --check server.js
           node --check src/mobile-app.js
           node --check src/hls-proxy.js
           node --check src/config.js
+          node --check public/sw.js
+          node --check public/pwa/install.js
 
       - name: Test episode navigation and autoplay
-        run: node --test tests/episodes.test.js
+        run: node --test tests/*.test.js
 
-      - name: Test Server Startup & Endpoints
+      - name: Verify web, addon and installation endpoints
         run: |
           npm start > /tmp/vietstream-server.log 2>&1 &
-          curl --fail --retry 10 --retry-delay 1 --retry-connrefused http://localhost:7001/app > /dev/null
-          curl --fail http://localhost:7001/manifest.json > /dev/null
-
-  deploy-web:
-    name: Deploy web update without reinstalling APK
-    needs: verify-and-test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Trigger Render deployment
-        env:
-          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
-        run: |
-          if [ -n "$RENDER_DEPLOY_HOOK" ]; then
-            curl --fail --silent --show-error --request POST "$RENDER_DEPLOY_HOOK" > /dev/null
-          else
-            echo 'No deploy hook configured. Render must have Git auto-deploy enabled for this repository.'
-          fi
-
-  build-android-apk:
-    if: github.event_name == 'workflow_dispatch'
-    name: Build Android APK
-    needs: verify-and-test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Java JDK
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.13'
-
-      - name: Build Debug APK
-        run: gradle --no-daemon -p android :app:assembleDebug
-
-      - name: Copy & Rename APK
-        run: |
-          mkdir -p build-outputs
-          cp android/app/build/outputs/apk/debug/app-debug.apk build-outputs/VietStream-latest-debug.apk
-
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: VietStream-latest-debug-apk
-          path: build-outputs/VietStream-latest-debug.apk
-          if-no-files-found: error
-
-      - name: Create or Update GitHub Release (Only on main push)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG_NAME="v1.6-$(date +'%Y%m%d%H%M')"
-          gh release create "$TAG_NAME" build-outputs/VietStream-latest-debug.apk \
-            --target "$GITHUB_SHA" \
-            --title "VietStream Android Release ($TAG_NAME)" \
-            --notes "Bản build tự động từ GitHub Actions: Cải thiện mượt mà video HLS, giữ nguyên kết quả tìm kiếm/trạng thái trang, và khóa xoay màn hình thông minh." \
-            --latest
+          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused http://localhost:7001/app -o /tmp/vietstream-app.html
+          grep -F '/pwa/manifest.webmanifest' /tmp/vietstream-app.html
+          for path in /manifest.json /mobile-app.css /mobile-app.js /sw.js /pwa/install.js /pwa/manifest.webmanifest /pwa/icon-192.png /pwa/icon-512.png; do
+            curl --fail --silent --show-error "http://localhost:7001$path" -o /dev/null
+          done
+          curl --fail --silent --show-error --head http://localhost:7001/mobile-app.js | grep -i '^cache-control: .*no-cache'

@@ -11,7 +11,7 @@ app.disable('x-powered-by');
 app.use(cors({ origin: true }));
 // Revalidate the remotely served UI so installed WebViews receive web updates.
 app.use((req, res, next) => {
-  if (['/app', '/app/1', '/mobile-app.js', '/mobile-app.css'].includes(req.path)) {
+  if (['/app', '/app/1', '/mobile-app.js', '/mobile-app.css', '/pwa/install.js', '/pwa/manifest.webmanifest'].includes(req.path)) {
     res.set('Cache-Control', 'no-cache, must-revalidate');
   }
   next();
