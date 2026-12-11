@@ -58,13 +58,16 @@ function renderEpisodes(page) {
     <div class="section-head"><h2>Chọn tập phim</h2><small>${videos.length} tập</small></div>
     <div class="episode-tools">
       ${selected >= 0 ? `<button class="primary" data-action="streams" data-id="${escapeHtml(last)}">▶ Xem tiếp: ${escapeHtml(videos[selected].title || `Tập ${selected + 1}`)}</button>` : ''}
+    <div class="episode-tools">
       <form id="episode-jump"><label for="episode-number">Đến tập</label><input id="episode-number" type="number" inputmode="numeric" min="1" max="${videos.length}" placeholder="1–${videos.length}" required><button class="secondary">Xem ngay</button></form>
-      <label>Khoảng tập <select id="episode-range" aria-label="Chọn khoảng tập">${Array.from({length: pages}, (_, i) => `<option value="${i}" ${i === currentPage ? 'selected' : ''}>${i * 25 + 1}–${Math.min((i + 1) * 25, videos.length)}</option>`).join('')}</select></label>
     </div>
+    ${pages > 1 ? `<div class="episode-ranges" aria-label="Khoảng tập">${Array.from({length:pages},(_,i)=>`<button class="secondary" data-action="episode-range" data-index="${i}" aria-pressed="${i === currentPage}">${i*25+1}–${Math.min((i+1)*25,videos.length)}</button>`).join('')}</div>` : ''}
     <div class="episode-grid">${videos.slice(start, start + 25).map((v, i) => `<button class="episode-chip ${v.id === last ? 'is-current' : ''}" data-action="streams" data-id="${escapeHtml(v.id)}" ${v.id === last ? 'aria-current="true"' : ''}><small>Tập</small><span>${escapeHtml(v.episode || String(v.title || "").match(/\d+/)?.[0] || start + i + 1)}</span>${v.id === last ? '<small>Đang xem</small>' : ''}</button>`).join('')}</div>
     <div class="episode-pages"><button class="secondary" data-action="episode-prev" ${currentPage === 0 ? 'disabled' : ''}>← Trước</button><span>${start + 1}–${Math.min(start + 25, videos.length)} / ${videos.length}</span><button class="secondary" data-action="episode-next" ${currentPage === pages - 1 ? 'disabled' : ''}>Sau →</button></div>
     </div>`;
-  document.getElementById('episode-range').onchange = e => renderEpisodes(Number(e.target.value));
+  const activeRange = target.querySelector('.episode-ranges [aria-pressed=true]');
+  const ranges = activeRange?.parentElement;
+  if (ranges) ranges.scrollLeft += activeRange.getBoundingClientRect().left - ranges.getBoundingClientRect().left - 4;
   document.getElementById('episode-jump').onsubmit = e => {
     e.preventDefault();
     const input = document.getElementById('episode-number');
@@ -81,11 +84,11 @@ function episodeVideos() {
   return version?.videos || state.current?.videos || [];
 }
 
-async function prepareAudioPicker(movie) {
+async function prepareAudioPicker(movie, knownModes) {
   const target = document.getElementById('audio-picker');
   target.innerHTML = loading('Đang tải chế độ xem…');
   try {
-    let modes = [...new Set((movie.audioVersions || []).map(item => audioMode({name:item.name})))];
+    let modes = knownModes || [...new Set((movie.audioVersions || []).map(item => audioMode({name:item.name})))];
     if (!modes.length) {
       const id = movie.videos?.[0]?.id || movie.id;
       const result = await api(`/stream/${movie.type || 'movie'}/${encodeURIComponent(id)}.json`);
@@ -95,31 +98,31 @@ async function prepareAudioPicker(movie) {
     state.audioModes = modes;
     const previous = readStored(`vietstream-audio:${movie.id}`, null);
     state.selectedAudio = modes.includes(previous?.audio) ? previous.audio : modes.length === 1 ? modes[0] : '';
-    target.innerHTML = `
-      <div class="audio-choice">
-        <div><label for="audio-mode">Âm thanh</label><small>${modes.length ? 'Chọn phiên bản bạn muốn xem.' : 'Chưa có phiên bản khả dụng.'}</small></div>
-        <select id="audio-mode" ${modes.length ? '' : 'disabled'}>
-          <option value="">Chọn phiên bản</option>
-          ${modes.map(mode => `<option value="${escapeHtml(mode)}" ${mode === state.selectedAudio ? 'selected' : ''}>${escapeHtml(mode)}</option>`).join('')}
-        </select>
-      </div>`;
-    const apply = () => {
-      const button = document.getElementById('movie-play');
-      button.disabled = !state.selectedAudio;
-      const videos = episodeVideos();
-      button.dataset.id = videos.find(video => video.id === watchedEpisode()?.id)?.id || videos[0]?.id || movie.id;
-      renderEpisodes();
-    };
-    document.getElementById('audio-mode').onchange = event => {
-      state.selectedAudio = event.target.value;
-      state.audioPreference = state.selectedAudio ? {audio:state.selectedAudio} : null;
-      writeStored(`vietstream-audio:${movie.id}`, state.audioPreference);
-      apply();
-    };
-    apply();
+    const series = movie.type === 'series';
+    if (!previous) state.selectedAudio = '';
+    target.innerHTML = `<div class="audio-choice"><div><strong>Phiên bản âm thanh</strong><small>${series ? 'Chọn phiên bản để hiện danh sách tập.' : 'Chọn phiên bản để xem ngay.'}</small></div>
+      ${modes.length ? `<details class="audio-menu"><summary>${escapeHtml(state.selectedAudio || 'Chọn phiên bản')}${icon('next')}</summary>
+        <div class="audio-options">${modes.map(mode => `<button class="row-button" data-action="audio-pick" data-mode="${escapeHtml(mode)}" aria-pressed="${mode === state.selectedAudio}">${escapeHtml(mode)}${icon(mode === state.selectedAudio ? 'check' : series ? 'next' : 'play')}</button>`).join('')}</div>
+      </details>` : '<p>Chưa có phiên bản khả dụng.</p>'}</div>`;
+    if (series) renderEpisodes();
   } catch {
     if (state.current !== movie || state.view !== 'detail') return;
     target.innerHTML = '<p class="notice">Không tải được chế độ xem.</p><button class="secondary" data-action="audio-retry">Thử lại</button>';
+  }
+}
+
+function selectAudio(mode) {
+  const movie = state.current;
+  const key = `vietstream-audio:${movie.id}`;
+  const previous = readStored(key, null);
+  state.selectedAudio = mode;
+  state.audioPreference = previous?.audio === mode ? previous : {audio:mode};
+  writeStored(key, state.audioPreference);
+  if (movie.type === 'series') {
+    prepareAudioPicker(movie, state.audioModes);
+    document.querySelector('.audio-menu summary')?.focus();
+  } else {
+    streams(episodeVideos()[0]?.id || movie.id, true, true);
   }
 }
 
@@ -153,6 +156,7 @@ function releaseWakeLock() {
 }
 
 function setView(view, push = true) {
+  clearInterval(state.carouselTimer);
   if (state.view === 'player') {
     state.playbackCleanup?.();
     state.playbackCleanup = null;
@@ -214,6 +218,8 @@ function goBack() {
     state.searchResults = prev.searchResults || state.searchResults;
     state.searchResultQuery = prev.searchResultQuery;
     search(false);
+  } else if (prev.view === 'new') {
+    newest(false);
   } else if (prev.view === 'series') {
     series(false);
   } else if (prev.view === 'library') {
@@ -248,9 +254,9 @@ function card(item) {
     </button>`;
 }
 
-function movieRail(title, items) {
+function movieRail(id, title, items) {
   if (!items.length) return '';
-  return `<section aria-label="${title}">
+  return `<section id="${id}" aria-label="${title}">
     <div class="section-head"><h2>${title}</h2></div>
     <div class="rail">${items.map(card).join('')}</div>
   </section>`;
@@ -281,10 +287,23 @@ async function home(push = true) {
     </div></div>`;
     return;
   }
+  const films = [...new Map(state.items.map(film => [film.id, film])).values()].slice(0, 5);
+  const links = [['featured','Nổi bật',films], ['latest','Phim mới',featured], ['movies','Phim lẻ',other], ['shows','Phim bộ',seriesList]];
+  app.innerHTML = `<nav class="discovery-links" aria-label="Danh mục khám phá">${links.filter(([, , movies]) => movies.length).map(([id,title]) => `<button class="secondary" data-action="section" data-id="${id}">${title}</button>`).join('')}</nav>
+    <section id="featured" aria-label="Phim nổi bật"><div class="featured-slide"></div>
+    ${films.length > 1 ? `<div class="carousel-tools"><div class="carousel-dots">${films.map((film,i)=>`<button type="button" data-slide="${i}" aria-label="${escapeHtml(film.name)}"></button>`).join('')}</div><button class="secondary carousel-toggle">Tạm dừng</button></div>` : ''}
+    </section>
+    ${movieRail('latest','Phim mới cập nhật',featured)}
+    ${movieRail('movies','Phim lẻ',other)}
+    ${movieRail('shows','Phim bộ',seriesList.slice(0,12))}`;
+  setupCarousel(films);
+}
+
+function heroMarkup(hero) {
   const inLibrary = saved().some(item => item.id === hero.id);
   const artwork = hero.background || hero.poster;
-  app.innerHTML = `
-    <section class="hero">
+  return `
+    <div class="hero">
       ${artwork ? `<img class="hero-image" src="${escapeHtml(artwork)}" alt="" fetchpriority="high">` : ''}
       <div class="hero-content">
         <div class="eyebrow">Phim nổi bật</div>
@@ -299,11 +318,56 @@ async function home(push = true) {
           <button class="secondary" data-action="library-toggle" aria-pressed="${inLibrary}" data-id="${escapeHtml(hero.id)}">${libraryLabel(inLibrary)}</button>
         </div>
       </div>
-    </section>
-    ${movieRail('Mới cập nhật', featured)}
-    ${movieRail('Phim bộ', seriesList.slice(0, 12))}
-    ${movieRail('Khám phá thêm', other)}
+    </div>
   `;
+}
+
+function setupCarousel(films) {
+  const carousel = document.getElementById('featured');
+  const slide = carousel.querySelector('.featured-slide');
+  const dots = [...carousel.querySelectorAll('[data-slide]')];
+  const toggle = carousel.querySelector('.carousel-toggle');
+  let index = 0;
+  let paused = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function show(next) {
+    index = (next + films.length) % films.length;
+    slide.innerHTML = heroMarkup(films[index]);
+    dots.forEach((dot,i) => dot.setAttribute('aria-pressed', String(i === index)));
+  }
+  show(0);
+  if (!toggle) return;
+  function schedule() {
+    clearInterval(state.carouselTimer);
+    toggle.textContent = paused ? 'Tự chuyển' : 'Tạm dừng';
+    if (!paused) state.carouselTimer = setInterval(() => {
+      if (!document.hidden && !slide.matches(':focus-within') &&
+          !(window.matchMedia('(hover: hover)').matches && carousel.matches(':hover'))) show(index + 1);
+    }, 6000);
+  }
+  dots.forEach((dot,i) => dot.onclick = () => { show(i); schedule(); });
+  toggle.onclick = () => { paused = !paused; schedule(); };
+  let start;
+  slide.addEventListener('touchstart', event => { start = event.changedTouches[0]; }, {passive:true});
+  slide.addEventListener('touchend', event => {
+    if (!start) return;
+    const end = event.changedTouches[0];
+    const dx = end.clientX - start.clientX;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(end.clientY - start.clientY)) {
+      show(index + (dx < 0 ? 1 : -1));
+      schedule();
+    }
+    start = null;
+  }, {passive:true});
+  schedule();
+}
+
+async function newest(push = true) {
+  const request = setView('new', push);
+  status('Đang tải phim mới…');
+  const items = await catalog('movie', 'kkphim-phim-le');
+  if (request !== state.viewRequest) return;
+  state.items = items;
+  app.innerHTML = `<div class="page"><h1 class="page-title">Phim mới</h1><p class="page-subtitle">Phim lẻ mới cập nhật</p>${items.length ? `<div class="grid">${items.map(card).join('')}</div>` : '<div class="empty">Chưa tải được phim mới.</div>'}</div>`;
 }
 
 async function series(push = true) {
@@ -413,6 +477,7 @@ async function detail(type, id, push = true) {
   try {
     const { meta: m } = await api(`/meta/${type}/${encodeURIComponent(id)}.json`);
     if (request !== state.viewRequest) return;
+    m.type ||= type;
     state.current = m;
     state.audioModes = [];
     state.selectedAudio = '';
@@ -433,15 +498,14 @@ async function detail(type, id, push = true) {
           </div>
           ${m.description ? `<p class="description">${escapeHtml(m.description)}</p>` : ''}
           <div class="actions">
-            <button id="movie-play" disabled class="primary" data-action="streams" data-id="${escapeHtml(watchedEpisode()?.id || m.videos?.[0]?.id || m.id)}">${icon('play')}Xem phim</button>
             <button class="secondary" data-action="library-toggle" aria-pressed="${inLibrary}" data-id="${escapeHtml(m.id)}">${libraryLabel(inLibrary)}</button>
           </div>
         </div>
         <section id="audio-picker"></section>
-        <section id="episode-browser"></section>
+        ${type === 'series' ? '<section id="episode-browser"></section>' : ''}
       </div>
     `;
-    if (m.videos?.length) renderEpisodes();
+    if (type === 'series') renderEpisodes();
     prepareAudioPicker(m);
   } catch (e) {
     if (request === state.viewRequest) error(e);
@@ -761,10 +825,16 @@ document.addEventListener('click', event => {
   const { action, view, id, type, index } = button.dataset;
   if (view) {
     event.preventDefault();
-    ({ home, series, search, library })[view]();
+    ({ home, new: newest, series, search, library })[view]();
     return;
   }
   if (action === 'detail') detail(type, id);
+  else if (action === 'audio-pick') selectAudio(button.dataset.mode);
+  else if (action === 'section') document.getElementById(id)?.scrollIntoView({block:'start'});
+  else if (action === 'episode-range') {
+    renderEpisodes(Number(index));
+    document.querySelector('.episode-ranges [aria-pressed=true]')?.focus({preventScroll:true});
+  }
   else if (action === 'streams') streams(id, true, true);
   else if (action === 'play') play(Number(index));
   else if (action === 'audio-filter') {

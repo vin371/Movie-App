@@ -491,3 +491,38 @@ button .icon { width: 18px; height: 18px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+
+.discovery-links, .episode-ranges {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 4px 4px 8px;
+}
+.discovery-links { margin: 16px -4px 0; }
+.discovery-links button, .episode-ranges button { flex: none; }
+:is(#featured, #latest, #movies, #shows) { scroll-margin-top: calc(84px + env(safe-area-inset-top)); }
+.featured-slide .hero { margin-top: 4px; touch-action: pan-y; }
+.carousel-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 9px; }
+.carousel-dots { display: flex; align-items: center; }
+.carousel-dots button { width: 38px; height: 44px; border: 0; background: transparent; display: grid; place-items: center; }
+.carousel-dots button::before { content: ''; width: 8px; height: 8px; border-radius: 99px; background: #879889; }
+.carousel-dots button[aria-pressed="true"]::before { width: 23px; background: var(--accent); }
+.audio-menu { min-width: 0; }
+.audio-menu summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer; padding: 11px 12px; border: 1px solid #5a6b5c; border-radius: 10px; background: var(--raised); min-height: 44px; list-style: none; }
+.audio-menu summary::-webkit-details-marker { display: none; }
+.audio-menu summary .icon { transform: rotate(90deg); }
+.audio-menu[open] summary { color: var(--accent); border-color: #8ba869; }
+.audio-menu[open] summary .icon { transform: rotate(-90deg); }
+.audio-options { display: grid; gap: 5px; padding: 6px; margin-top: 5px; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; }
+.audio-options button { min-height: 44px; }
+.audio-options button[aria-pressed="true"] { background: var(--accent-surface); color: var(--accent); }
+.audio-choice:has(.audio-menu[open]) { align-items: start; }
+.episode-panel > .primary { margin-bottom: 14px; }
+.episode-ranges { margin: 0 -4px 10px; }
+.episode-chip { background: linear-gradient(155deg, #2d3930, #202923); }
+.episode-chip.is-current { background: var(--accent-surface); }
+@media (max-width: 720px) {
+  .bottom-nav { grid-template-columns: repeat(5, minmax(0, 1fr)); padding-inline: 5px; }
+}

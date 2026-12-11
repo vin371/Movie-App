@@ -7,14 +7,14 @@ function fixture() {
   const elements = new Map();
   function element() {
     return { innerHTML: '', hidden: false, textContent: '', dataset: {},
-      setAttribute() {}, append() {}, classList: { add() {}, remove() {}, toggle() {} },
+      setAttribute() {}, focus() {}, append() {}, classList: { add() {}, remove() {}, toggle() {} },
       querySelector(id) { return elements.get(id) || elements.set(id, element()).get(id); } };
   }
   const storage = new Map();
   const context = vm.createContext({
     document: { getElementById(id) { return elements.get(id) || elements.set(id, element()).get(id); },
       createElement: element, querySelector: element, querySelectorAll: () => [], addEventListener() {} },
-    window: { scrollTo() {} }, navigator: {}, console, setTimeout, clearTimeout,
+    window: { scrollTo() {} }, navigator: {}, console, setTimeout, clearTimeout, clearInterval,
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) }
   });
   vm.runInContext(fs.readFileSync('src/mobile-app.js', 'utf8').replace(/home\(false\);\s*$/, ''), context);
@@ -27,7 +27,7 @@ test('10,000 episodes render only 25; saved episode opens its correct page and s
   const html = f.elements.get('episode-browser').innerHTML;
   assert.equal((html.match(/class="episode-chip /g) || []).length, 25);
   assert.match(html, /is-current[^]*data-id="ep9876" aria-current="true"/);
-  assert.match(html, /value="395" selected/);
+  assert.match(html, /data-index="395" aria-pressed="true"/);
   assert.match(html, /Xem tiếp: Tập 9876/);
   f.run('renderEpisodes(999999)');
   assert.equal(f.run('state.episodePage'), 399);
@@ -43,12 +43,10 @@ test('search text survives state recreation including clearing', () => {
 
 test('mode must be selected before episodes become available; only selected version episodes appear', async () => {
   const f = fixture();
-  f.run(`state.view='detail'; state.current={id:'show',videos:[{id:'ep1'},{id:'ep2'}],audioVersions:[{name:'Vietsub',videos:[{id:'ep1'},{id:'ep2'}]},{name:'Lồng tiếng',videos:[{id:'ep1'}]}]}; state.audioModes=[]; state.selectedAudio='';`);
+  f.run(`state.view='detail'; state.current={id:'show',type:'series',videos:[{id:'ep1'},{id:'ep2'}],audioVersions:[{name:'Vietsub',videos:[{id:'ep1'},{id:'ep2'}]},{name:'Lồng tiếng',videos:[{id:'ep1'}]}]}; state.audioModes=[]; state.selectedAudio='';`);
   await f.run('prepareAudioPicker(state.current)');
-  assert.equal(f.elements.get('movie-play').disabled, true);
   assert.doesNotMatch(f.elements.get('episode-browser').innerHTML, /class="episode-chip/);
-  f.elements.get('audio-mode').onchange({target:{value:'Lồng tiếng'}});
-  assert.equal(f.elements.get('movie-play').disabled, false);
+  f.run("selectAudio('Lồng tiếng')");
   assert.equal((f.elements.get('episode-browser').innerHTML.match(/class="episode-chip/g)||[]).length, 1);
   assert.equal(f.run(`readStored('vietstream-audio:show',null).audio`), 'Lồng tiếng');
 });
@@ -122,4 +120,14 @@ test('last episode never suggests a nonexistent next episode', () => {
   assert.equal(f.run('state.episodeId'), 'ep2');
   assert.equal(f.run('loaded.v === video'), true);
   assert.equal(f.run('loaded.s.url'), 'next.m3u8');
+});
+
+test('a movie version opens the player flow immediately without an episode picker', async () => {
+  const f = fixture();
+  f.run(`state.view = 'detail'; state.current = {id:'film', type:'movie', audioVersions:[{name:'Vietsub', videos:[{id:'full'}]}]}; calls = []; streams = (...args) => calls.push(args);`);
+  await f.run('prepareAudioPicker(state.current)');
+  assert.match(f.elements.get('audio-picker').innerHTML, /data-mode="Vietsub"/);
+  assert.equal(f.elements.has('episode-browser'), false);
+  f.run("selectAudio('Vietsub')");
+  assert.equal(JSON.stringify(f.run('calls')), '[["full",true,true]]');
 });
