@@ -23,7 +23,7 @@ function fixture() {
 
 test('10,000 episodes render only 25; saved episode opens its correct page and stays highlighted', () => {
   const f = fixture();
-  f.run(`state.current = {id:'series', videos: Array.from({length:10000}, (_,i) => ({id:'ep'+(i+1), title:'Tập '+(i+1)}))}; rememberEpisode('ep9876'); renderEpisodes();`);
+  f.run(`state.current = {id:'series', type:'series', videos: Array.from({length:10000}, (_,i) => ({id:'ep'+(i+1), title:'Tập '+(i+1)}))}; rememberEpisode('ep9876'); renderEpisodes();`);
   const html = f.elements.get('episode-browser').innerHTML;
   assert.equal((html.match(/class="episode-chip /g) || []).length, 25);
   assert.match(html, /is-current[^]*data-id="ep9876" aria-current="true"/);
@@ -58,7 +58,7 @@ function player(f, episode = 'ep1') {
   let panel;
   f.context.video = video;
   f.context.wrap = { append(p) { panel = p; } };
-  f.run(`state.current = {id:'series', videos:[{id:'ep1'},{id:'ep2'}]}; state.view='player'; state.episodeId='${episode}'; calls=[]; advanceNextEpisode=(...args)=>calls.push(args); setupNextEpisode(video,wrap);`);
+  f.run(`state.current = {id:'series', type:'series', videos:[{id:'ep1'},{id:'ep2'}]}; state.view='player'; state.episodeId='${episode}'; calls=[]; advanceNextEpisode=(...args)=>calls.push(args); setupNextEpisode(video,wrap);`);
   return { video, handlers, get panel() { return panel; } };
 }
 
@@ -130,6 +130,39 @@ test('a movie version opens the player flow immediately without an episode picke
   assert.equal(f.elements.has('episode-browser'), false);
   f.run("selectAudio('Vietsub')");
   assert.equal(JSON.stringify(f.run('calls')), '[["film",true,true]]');
+});
+
+test('a title tagged series with one video across audio versions plays its video directly', async () => {
+  const f = fixture();
+  f.run(`const full={id:'conan:1:1',title:'Tập 1'};
+    state.view='detail';
+    state.current={id:'conan',type:'series',videos:[full],audioVersions:[
+      {name:'Vietsub',videos:[full]}, {name:'Lồng tiếng',videos:[full]}
+    ]};
+    calls=[]; streams=(...args)=>calls.push(args);`);
+  await f.run('prepareAudioPicker(state.current)');
+  assert.match(f.elements.get('audio-picker').innerHTML, /xem ngay/);
+  assert.equal(f.elements.has('episode-browser'), false);
+  f.run("selectAudio('Vietsub')");
+  assert.equal(JSON.stringify(f.run('calls')), '[["conan:1:1",true,true]]');
+});
+
+test('detail renders the episode picker from returned metadata, independent of the card type', async () => {
+  const f = fixture();
+  const video = {id:'show:1:1',title:'Tập 1'};
+  let second = null;
+  f.context.fetch = async () => ({ok:true,json:async()=>({meta:{
+    id:'show',type:'series',name:'Phim kiểm thử',videos:[video],audioVersions:[
+      {name:'Vietsub',videos:second?[video,second]:[video]}
+    ]
+  }})});
+  await f.run("detail('movie','show')");
+  assert.doesNotMatch(f.elements.get('app-content').innerHTML, /id="episode-browser"/);
+  second = {id:'show:1:2',title:'Tập 2'};
+  await f.run("detail('movie','show')");
+  assert.match(f.elements.get('app-content').innerHTML, /id="episode-browser"/);
+  f.run("selectAudio('Vietsub')");
+  assert.equal((f.elements.get('episode-browser').innerHTML.match(/class="episode-chip/g)||[]).length, 2);
 });
 
 test('opening a movie prefers a direct stream of the selected version over an embed', async () => {

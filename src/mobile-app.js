@@ -36,14 +36,33 @@ function rememberEpisode(id) {
   const entries = Object.entries(readStored('vietstream-progress', {})).filter(([key]) => key !== state.current.id).slice(-199);
   writeStored('vietstream-progress', Object.fromEntries([...entries, [state.current.id, { id, updated: Date.now() }]]));
 }
+
+function hasEpisodePicker(movie) {
+  if (movie?.type !== 'series') return false;
+  const videos = [movie.videos, ...(movie.audioVersions || []).map(version => version.videos)];
+  let firstId;
+  for (const list of videos) {
+    for (const video of list || []) {
+      if (!video?.id) continue;
+      if (firstId && video.id !== firstId) return true;
+      firstId = video.id;
+    }
+  }
+  return false;
+}
+
+function playbackId(movie) {
+  return movie.type === 'series' ? episodeVideos().find(video => video?.id)?.id || movie.id : movie.id;
+}
+
 function renderEpisodes(page) {
   const target = document.getElementById('episode-browser');
-  if (!target) return;
+  if (!target || !hasEpisodePicker(state.current)) return;
   if (state.audioModes && !state.selectedAudio) {
     target.innerHTML = '<p class="notice">Chọn chế độ ở trên để mở danh sách tập.</p>';
     return;
   }
-  const videos = episodeVideos();
+  const videos = episodeVideos().filter(video => video?.id);
   if (!videos.length) {
     target.innerHTML = state.current?.type === 'series' ? '<p class="notice">Chưa có tập cho chế độ này.</p>' : '';
     return;
@@ -57,8 +76,7 @@ function renderEpisodes(page) {
   target.innerHTML = `
     <div class="episode-panel">
     <div class="section-head"><h2>Chọn tập phim</h2><small>${videos.length} tập</small></div>
-    <div class="episode-tools">
-      ${selected >= 0 ? `<button class="primary" data-action="streams" data-id="${escapeHtml(last)}">▶ Xem tiếp: ${escapeHtml(videos[selected].title || `Tập ${selected + 1}`)}</button>` : ''}
+    ${selected >= 0 ? `<button class="primary" data-action="streams" data-id="${escapeHtml(last)}">▶ Xem tiếp: ${escapeHtml(videos[selected].title || `Tập ${selected + 1}`)}</button>` : ''}
     <div class="episode-tools">
       <form id="episode-jump"><label for="episode-number">Đến tập</label><input id="episode-number" type="number" inputmode="numeric" min="1" max="${videos.length}" placeholder="1–${videos.length}" required><button class="secondary">Xem ngay</button></form>
     </div>
@@ -75,7 +93,7 @@ function renderEpisodes(page) {
     if (input.reportValidity()) {
       const number = Number(input.value);
       const episode = videos.find(v => Number(v.episode) === number) || videos[number - 1];
-      streams(episode.id, true, true);
+      if (episode) streams(episode.id, true, true);
     }
   };
 }
@@ -91,7 +109,7 @@ async function prepareAudioPicker(movie, knownModes) {
   try {
     let modes = knownModes || [...new Set((movie.audioVersions || []).map(item => audioMode({name:item.name})))];
     if (!modes.length) {
-      const id = movie.type === 'series' ? movie.videos?.[0]?.id || movie.id : movie.id;
+      const id = playbackId(movie);
       let result = await getStreams(movie, id);
       if (movie.type === 'movie' && !result.streams?.length) result = await getStreams(movie, id, true);
       modes = [...new Set((result.streams || []).map(audioMode))];
@@ -100,12 +118,12 @@ async function prepareAudioPicker(movie, knownModes) {
     state.audioModes = modes;
     const previous = readStored(`vietstream-audio:${movie.id}`, null);
     state.selectedAudio = modes.includes(previous?.audio) ? previous.audio : '';
-    const series = movie.type === 'series';
-    target.innerHTML = `<div class="audio-choice"><div><strong>Phiên bản âm thanh</strong><small>${series ? 'Chọn phiên bản để hiện danh sách tập.' : 'Chọn phiên bản để xem ngay.'}</small></div>
+    const showEpisodes = hasEpisodePicker(movie);
+    target.innerHTML = `<div class="audio-choice"><div><strong>Phiên bản âm thanh</strong><small>${showEpisodes ? 'Chọn phiên bản để hiện danh sách tập.' : 'Chọn phiên bản để xem ngay.'}</small></div>
       ${modes.length ? `<details class="audio-menu"><summary>${escapeHtml(state.selectedAudio || 'Chọn phiên bản')}${icon('next')}</summary>
-        <div class="audio-options">${modes.map(mode => `<button class="row-button" data-action="audio-pick" data-mode="${escapeHtml(mode)}" aria-pressed="${mode === state.selectedAudio}">${escapeHtml(mode)}${icon(mode === state.selectedAudio ? 'check' : series ? 'next' : 'play')}</button>`).join('')}</div>
-      </details>` : '<p>Chưa có phiên bản khả dụng.</p>'}</div>`;
-    if (series) renderEpisodes();
+        <div class="audio-options">${modes.map(mode => `<button class="row-button" data-action="audio-pick" data-mode="${escapeHtml(mode)}" aria-pressed="${mode === state.selectedAudio}">${escapeHtml(mode)}${icon(showEpisodes ? mode === state.selectedAudio ? 'check' : 'next' : 'play')}</button>`).join('')}</div>
+      </details>` : '<div><p>Chưa có phiên bản khả dụng.</p><button class="secondary" data-action="audio-retry">Thử lại</button></div>'}</div>`;
+    if (showEpisodes) renderEpisodes();
   } catch {
     if (state.current !== movie || state.view !== 'detail') return;
     target.innerHTML = '<p class="notice">Không tải được chế độ xem.</p><button class="secondary" data-action="audio-retry">Thử lại</button>';
@@ -119,11 +137,12 @@ function selectAudio(mode) {
   state.selectedAudio = mode;
   state.audioPreference = previous?.audio === mode ? previous : {audio:mode};
   writeStored(key, state.audioPreference);
-  if (movie.type === 'series') {
+  if (hasEpisodePicker(movie)) {
     prepareAudioPicker(movie, state.audioModes);
-    document.querySelector('.audio-menu summary')?.focus();
+    document.querySelector('.audio-menu summary')?.focus({ preventScroll: true });
+    document.querySelector('.episode-panel .section-head')?.scrollIntoView?.({ block: 'nearest' });
   } else {
-    streams(movie.id, true, true);
+    streams(playbackId(movie), true, true);
   }
 }
 
@@ -476,13 +495,14 @@ async function detail(type, id, push = true) {
   const request = setView('detail', push);
   status('Đang tải chi tiết phim...');
   try {
-    const { meta: m } = await api(`/meta/${type}/${encodeURIComponent(id)}.json`);
+    const { meta: m } = await api(`/meta/${type}/${encodeURIComponent(id)}.json?web=1`);
     if (request !== state.viewRequest) return;
     m.type ||= type;
     state.current = m;
     state.audioModes = [];
     state.selectedAudio = '';
-    state.lastDetail = { type, id };
+    state.lastDetail = { type: m.type, id };
+    const showEpisodes = hasEpisodePicker(m);
     const inLibrary = saved().some(x => x.id === m.id);
     app.innerHTML = `
       <div class="page">
@@ -490,7 +510,7 @@ async function detail(type, id, push = true) {
         <div class="detail">
           ${m.poster || m.background ? `<img class="detail-poster" src="${escapeHtml(m.poster || m.background)}" alt="">` : '<div class="detail-poster"></div>'}
           <div class="detail-heading">
-            <div class="eyebrow">${type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</div>
+            <div class="eyebrow">${m.type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</div>
             <h1>${escapeHtml(m.name)}</h1>
             <div class="meta-line">
               ${m.releaseInfo || m.year ? `<span class="meta-tag">${escapeHtml(m.releaseInfo || m.year)}</span>` : ''}
@@ -503,10 +523,10 @@ async function detail(type, id, push = true) {
           </div>
         </div>
         <section id="audio-picker"></section>
-        ${type === 'series' ? '<section id="episode-browser"></section>' : ''}
+        ${showEpisodes ? '<section id="episode-browser"></section>' : ''}
       </div>
     `;
-    if (type === 'series') renderEpisodes();
+    if (showEpisodes) renderEpisodes();
     prepareAudioPicker(m);
   } catch (e) {
     if (request === state.viewRequest) error(e);
@@ -903,6 +923,7 @@ async function advanceNextEpisode(next, video, wrap, panel, retry) {
 }
 
 function setupNextEpisode(video, wrap) {
+  if (!hasEpisodePicker(state.current)) return;
   const videos = episodeVideos();
   const index = videos.findIndex(v => v.id === state.episodeId);
   const next = index >= 0 ? videos[index + 1] : null;

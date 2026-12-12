@@ -266,7 +266,7 @@ router.get('/meta/:type/:id.json', async (req, res) => {
     );
     if (!d) return res.status(404).json({ err: 'not found' });
     const meta = parsed.provider.buildMeta(d, { withVideos: true });
-    if (meta) meta.type = type === 'series' || d.type === 'series' ? 'series' : 'movie';
+    if (meta && req.query.web !== '1' && type === 'series') meta.type = 'series';
     return res.json({ meta, cacheMaxAge: 1800 });
   }
 

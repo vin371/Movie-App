@@ -1,7 +1,7 @@
 'use strict';
 
 const BaseProvider = require('./base');
-const { stripHtml, mapImageUrl, cached, extractUrlParam, getText } = require('../utils');
+const { stripHtml, mapImageUrl, cached, extractUrlParam, getText, providerMovieType } = require('../utils');
 const { CONFIG } = require('../config');
 
 // Nguồn Phim4K — hệ VSMOV (vsmov.com/api), format tương tự OPhim.
@@ -9,15 +9,12 @@ const { CONFIG } = require('../config');
 
 class Phim4kProvider extends BaseProvider {
   normalizeItem(item, fallbackType = 'movie') {
-    let type = fallbackType;
-    if (item.type === 'single' || item.tmdb?.type === 'movie') type = 'movie';
-    else if (['series', 'hoathinh', 'tvshows'].includes(item.type) || item.tmdb?.type === 'series') type = 'series';
     return {
       slug: item.slug,
       name: item.name,
       originalName: item.origin_name,
       year: item.year,
-      type,
+      type: providerMovieType(item, fallbackType),
       // VSMOV names these fields opposite to their actual image shapes:
       // thumb_url is portrait (500x750), poster_url is landscape (500x281).
       poster: mapImageUrl(item.thumb_url, null),
@@ -84,7 +81,7 @@ class Phim4kProvider extends BaseProvider {
         name: m.name,
         originalName: m.origin_name,
         year: m.year,
-        type: ['series', 'hoathinh', 'tvshows'].includes(m.type) ? 'series' : 'movie',
+        type: providerMovieType(m, 'movie', servers),
         quality: m.quality,
         lang: m.lang,
         time: m.time,

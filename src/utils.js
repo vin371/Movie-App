@@ -61,6 +61,21 @@ function parseEpNum(v) {
   return m ? parseInt(m[0], 10) : null;
 }
 
+// KKphim, OPhim and Phim4K use "hoathinh" for both animated features and series.
+function providerMovieType(item, fallback = 'movie', servers = []) {
+  if (['single', 'movie'].includes(item.type) || item.tmdb?.type === 'movie') return 'movie';
+  const groups = servers.filter(server => server.items?.length);
+  const total = parseEpNum(item.episode_total);
+  const isFull = value => /^(?:tap )?full(?: ?hd)?$/.test(normTitle(value));
+  const allFull = groups.length > 0 && groups.every(({ items }) =>
+    items.length === 1 && (isFull(items[0].name) || isFull(items[0].slug)));
+  if ((total === 1 && isFull(item.episode_current) && !groups.some(group => group.items.length > 1)) ||
+      ((total === null || total === 1) && allFull)) return 'movie';
+  if (['series', 'hoathinh', 'tvshows'].includes(item.type) || item.tmdb?.type === 'series' ||
+      groups.some(group => group.items.length > 1)) return 'series';
+  return fallback;
+}
+
 // Nhận diện nhãn audio từ tên server / trường lang
 function detectAudio(text, fallback = 'Vietsub') {
   const s = String(text || '').toLowerCase();
@@ -144,6 +159,7 @@ module.exports = {
   normTitle,
   stripHtml,
   parseEpNum,
+  providerMovieType,
   detectAudio,
   audioKey,
   qualityFromText,

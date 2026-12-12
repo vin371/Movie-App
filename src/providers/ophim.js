@@ -1,7 +1,7 @@
 'use strict';
 
 const BaseProvider = require('./base');
-const { getJson, stripHtml, mapImageUrl, cached, extractUrlParam } = require('../utils');
+const { getJson, stripHtml, mapImageUrl, cached, extractUrlParam, providerMovieType } = require('../utils');
 
 // Nguồn OPhim — format API /v1/api của mã nguồn OPhim (ophim1.cc, ophim.live và các site chạy mã nguồn này).
 // OPhim gốc đã ngừng hoạt động; domain có thể thay đổi -> cấu hình qua OPHIM_API_URL.
@@ -9,15 +9,12 @@ const { getJson, stripHtml, mapImageUrl, cached, extractUrlParam } = require('..
 
 class OphimProvider extends BaseProvider {
   normalizeItem(item, fallbackType = 'movie') {
-    let type = fallbackType;
-    if (item.type === 'single' || item.tmdb?.type === 'movie') type = 'movie';
-    else if (['series', 'hoathinh', 'tvshows'].includes(item.type) || item.tmdb?.type === 'series') type = 'series';
     return {
       slug: item.slug,
       name: item.name,
       originalName: item.origin_name,
       year: item.year,
-      type,
+      type: providerMovieType(item, fallbackType),
       poster: mapImageUrl(item.poster_url, item.poster_url && /^https?:/i.test(item.poster_url) ? null : this.cfg.cdnImage),
       background: mapImageUrl(item.thumb_url, item.thumb_url && /^https?:/i.test(item.thumb_url) ? null : this.cfg.cdnImage),
       imdbId: item.imdb?.id || null,
@@ -83,7 +80,7 @@ class OphimProvider extends BaseProvider {
         name: m.name,
         originalName: m.origin_name,
         year: m.year,
-        type: ['series', 'hoathinh', 'tvshows'].includes(m.type) ? 'series' : 'movie',
+        type: providerMovieType(m, 'movie', servers),
         quality: m.quality,
         lang: m.lang,
         time: m.time,
