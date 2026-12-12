@@ -178,3 +178,29 @@ test('provider keeps remaining servers when one fails and does not substitute an
   assert.deepEqual(result.map(source => source.url), ['https://example.test/right.m3u8']);
   assert.equal(result[0]._fallbackUrl,'https://example.test/player');
 });
+
+test('uses HLS.js when Chromium reports tentative native HLS support', async () => {
+  const f = fixture();
+  let loaded;
+  f.context.window.Hls = class {
+    static isSupported() { return true; }
+    static Events = { ERROR: 'error' };
+    on() {}
+    loadSource(url) { loaded = url; }
+    attachMedia() {}
+    destroy() {}
+  };
+  f.context.video = {
+    isConnected: true, canPlayType: () => 'maybe', addEventListener() {}, removeEventListener() {},
+    pause() {}, removeAttribute() {}, load() {}
+  };
+  f.run(`state.view='player';
+    loadVideoSource(video, {name:'Vietsub',url:'https://example.test/film.m3u8'}, document.getElementById('player-status'));`);
+  try {
+    await Promise.resolve();
+    assert.equal(loaded, 'https://example.test/film.m3u8');
+    assert.equal(f.context.video.src, undefined);
+  } finally {
+    f.run('state.stopSource()');
+  }
+});

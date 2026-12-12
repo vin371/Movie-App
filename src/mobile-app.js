@@ -837,7 +837,7 @@ function loadVideoSource(video, preferred, statusEl) {
       video.src = source.url;
     }
 
-    if (direct || video.canPlayType('application/vnd.apple.mpegurl')) {
+    if (direct) {
       nativePlayback();
       return;
     }
