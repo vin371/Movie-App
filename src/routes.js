@@ -5,7 +5,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { CONFIG, PROVIDERS } = require('./config');
 const cinemeta = require('./cinemeta');
-const { cached, getJson } = require('./utils');
+const { cached, getJson, normTitle } = require('./utils');
 const { router: hlsRouter, getBaseUrl, b64e } = require('./hls-proxy');
 const { buildManifest, enabledProviders } = require('./manifest');
 
@@ -85,11 +85,40 @@ function wrapProxy(stream, baseUrl) {
 function dedupe(streams) {
   const seen = new Set();
   return streams.filter((s) => {
-    const k = s.url || s.externalUrl;
-    if (!k || seen.has(k)) return false;
+    const url = s.url || s.externalUrl;
+    const k = JSON.stringify([url, s.behaviorHints?.bingeGroup]);
+    if (!url || seen.has(k)) return false;
     seen.add(k);
     return true;
   });
+}
+
+async function alternateMovieStreams(provider, slug) {
+  const movie = await cached(`meta:${provider.id}:${slug}`, 30 * 60 * 1000, () => provider.detail(slug));
+  if (!movie || movie.type === 'series') return [];
+  const titles = [movie.originalName, movie.name].filter(Boolean);
+  const keys = new Set(titles.map(normTitle).filter(Boolean));
+  const year = Number.parseInt(movie.year, 10);
+  const imdb = /^tt\d+$/i.test(movie.imdbId) ? movie.imdbId.toLowerCase() : '';
+  if (!titles.length || (!year && !imdb)) return [];
+
+  const results = await Promise.allSettled(Object.values(providers).filter(other => other !== provider).map(async other => {
+    for (const title of new Set(titles)) {
+      const hits = await other.search(title);
+      const match = (hits || []).find(item => {
+        if (item.type === 'series') return false;
+        const otherImdb = /^tt\d+$/i.test(item.imdbId) ? item.imdbId.toLowerCase() : '';
+        if (imdb && otherImdb) return imdb === otherImdb;
+        return year && Number.parseInt(item.year, 10) === year
+          && [item.originalName, item.name].some(name => keys.has(normTitle(name)));
+      });
+      if (!match?.slug) continue;
+      const streams = await other.streamsFromSlug(match.slug, 'movie', 1, 1);
+      if (streams.length) return streams;
+    }
+    return [];
+  }));
+  return results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
 }
 
 // ---------- Routes ----------
@@ -157,7 +186,9 @@ router.get('/stream/:type/:id.json', async (req, res) => {
   try {
     if (parsed && parsed.provider) {
       // ID có prefix nguồn (kk_..., nc_...) -> lấy trực tiếp, không cần Cinemeta
-      streams = await parsed.provider.streamsFromSlug(parsed.slug, type, parsed.season, parsed.episode);
+      streams = req.query.alternates === '1' && type === 'movie'
+        ? await alternateMovieStreams(parsed.provider, parsed.slug)
+        : await parsed.provider.streamsFromSlug(parsed.slug, type, parsed.season, parsed.episode);
     } else if (parsed) {
       // IMDb ID -> tra tên phim từ Cinemeta rồi hỏi từng nguồn
       const meta = await cinemeta.getMeta(type, parsed.imdbId);
@@ -183,6 +214,9 @@ router.get('/stream/:type/:id.json', async (req, res) => {
     console.warn('[stream] lỗi:', e.message);
   }
   streams = dedupe(streams.map((s) => wrapProxy(s, base)));
+  if (req.query.web === '1') {
+    streams = streams.map(source => source._fallbackUrl ? { ...source, fallbackUrl: source._fallbackUrl } : source);
+  }
   res.json({ streams, cacheMaxAge: 600 });
 });
 

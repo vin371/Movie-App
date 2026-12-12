@@ -129,5 +129,52 @@ test('a movie version opens the player flow immediately without an episode picke
   assert.match(f.elements.get('audio-picker').innerHTML, /data-mode="Vietsub"/);
   assert.equal(f.elements.has('episode-browser'), false);
   f.run("selectAudio('Vietsub')");
-  assert.equal(JSON.stringify(f.run('calls')), '[["full",true,true]]');
+  assert.equal(JSON.stringify(f.run('calls')), '[["film",true,true]]');
+});
+
+test('opening a movie prefers a direct stream of the selected version over an embed', async () => {
+  const f = fixture();
+  f.context.fetch = async () => ({ok:true,json:async()=>({streams:[
+    {name:'Embed · Vietsub', externalUrl:'https://example.test/player'},
+    {name:'Direct · Vietsub', url:'https://example.test/live.m3u8'},
+    {name:'Direct · Lồng tiếng', url:'https://example.test/dub.m3u8'}
+  ]})});
+  f.run(`state.current={id:'film',type:'movie'}; state.selectedAudio='Vietsub'; selected=null;
+    writeStored('vietstream-audio:film', {audio:'Vietsub',name:'Embed · Vietsub'});
+    play=index=>{selected=state.streams[index]};`);
+  await f.run("streams('film', true, true)");
+  assert.equal(f.run('selected.name'), 'Direct · Vietsub');
+});
+
+test('movie stream lookup requests backups when the primary lacks the selected audio', async () => {
+  const f = fixture();
+  const paths = [];
+  f.context.fetch = async path => {
+    paths.push(path);
+    const backup = path.includes('alternates=1');
+    return {ok:true,json:async()=>({streams:[
+      {name: backup ? 'Nguồn dự phòng · Vietsub' : 'Lồng tiếng', url:'https://example.test/live.m3u8'}
+    ]})};
+  };
+  f.run(`state.current={id:'film',type:'movie'}; state.selectedAudio='Vietsub'; selected=null;
+    play=index=>{selected=state.streams[index]};`);
+  await f.run("streams('film', true, true)");
+  assert.equal(paths.length, 2);
+  assert.equal(f.run('selected.name'), 'Nguồn dự phòng · Vietsub');
+});
+
+test('provider keeps remaining servers when one fails and does not substitute another episode', async () => {
+  const BaseProvider = require('../src/providers/base');
+  const provider = new BaseProvider({id:'test',name:'Test'});
+  provider.extractStreamItem = async item => {
+    if (item.m3u8 === 'broken') throw Error('server down');
+    return {url:item.m3u8};
+  };
+  const result = await provider.streamsFromDetail({type:'series',servers:[
+    {items:[{name:'Tập 2',m3u8:'broken'}]},
+    {items:[{name:'Tập 1'},{name:'Tập 3',m3u8:'https://example.test/wrong.m3u8'}]},
+    {items:[{name:'Tập 2',m3u8:'https://example.test/right.m3u8',embed:'https://example.test/player'}]}
+  ]},{episode:2});
+  assert.deepEqual(result.map(source => source.url), ['https://example.test/right.m3u8']);
+  assert.equal(result[0]._fallbackUrl,'https://example.test/player');
 });

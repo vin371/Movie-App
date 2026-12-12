@@ -1,6 +1,8 @@
 const app = document.getElementById('app-content');
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const api = async path => { const response = await fetch(path); if (!response.ok) throw Error(`API ${response.status}`); return response.json(); };
+const getStreams = (movie, id, alternates = false) =>
+  api(`/stream/${movie.type || 'movie'}/${encodeURIComponent(id)}.json?web=1${alternates ? '&alternates=1' : ''}`);
 
 const icon = name => `<svg class="icon" aria-hidden="true"><use href="#icon-${name}"/></svg>`;
 const libraryLabel = inLibrary => `${icon(inLibrary ? 'check' : 'bookmark')}${inLibrary ? 'Đã lưu' : 'Lưu vào tủ phim'}`;
@@ -13,7 +15,6 @@ const state = {
   current: null,
   streams: [],
   lastDetail: null,
-  hls: null,
   searchQuery: readStored('vietstream-search', ''),
   searchResults: [],
   history: [],
@@ -90,16 +91,16 @@ async function prepareAudioPicker(movie, knownModes) {
   try {
     let modes = knownModes || [...new Set((movie.audioVersions || []).map(item => audioMode({name:item.name})))];
     if (!modes.length) {
-      const id = movie.videos?.[0]?.id || movie.id;
-      const result = await api(`/stream/${movie.type || 'movie'}/${encodeURIComponent(id)}.json`);
+      const id = movie.type === 'series' ? movie.videos?.[0]?.id || movie.id : movie.id;
+      let result = await getStreams(movie, id);
+      if (movie.type === 'movie' && !result.streams?.length) result = await getStreams(movie, id, true);
       modes = [...new Set((result.streams || []).map(audioMode))];
     }
     if (state.current !== movie || state.view !== 'detail') return;
     state.audioModes = modes;
     const previous = readStored(`vietstream-audio:${movie.id}`, null);
-    state.selectedAudio = modes.includes(previous?.audio) ? previous.audio : modes.length === 1 ? modes[0] : '';
+    state.selectedAudio = modes.includes(previous?.audio) ? previous.audio : '';
     const series = movie.type === 'series';
-    if (!previous) state.selectedAudio = '';
     target.innerHTML = `<div class="audio-choice"><div><strong>Phiên bản âm thanh</strong><small>${series ? 'Chọn phiên bản để hiện danh sách tập.' : 'Chọn phiên bản để xem ngay.'}</small></div>
       ${modes.length ? `<details class="audio-menu"><summary>${escapeHtml(state.selectedAudio || 'Chọn phiên bản')}${icon('next')}</summary>
         <div class="audio-options">${modes.map(mode => `<button class="row-button" data-action="audio-pick" data-mode="${escapeHtml(mode)}" aria-pressed="${mode === state.selectedAudio}">${escapeHtml(mode)}${icon(mode === state.selectedAudio ? 'check' : series ? 'next' : 'play')}</button>`).join('')}</div>
@@ -122,7 +123,7 @@ function selectAudio(mode) {
     prepareAudioPicker(movie, state.audioModes);
     document.querySelector('.audio-menu summary')?.focus();
   } else {
-    streams(episodeVideos()[0]?.id || movie.id, true, true);
+    streams(movie.id, true, true);
   }
 }
 
@@ -158,10 +159,10 @@ function releaseWakeLock() {
 function setView(view, push = true) {
   clearInterval(state.carouselTimer);
   if (state.view === 'player') {
+    state.stopSource?.();
+    state.stopSource = null;
     state.playbackCleanup?.();
     state.playbackCleanup = null;
-    state.hls?.destroy();
-    state.hls = null;
     state.isLocked = false;
     window.VietStreamAndroid?.lockOrientation?.(false);
     clearTimeout(state.lockTimer);
@@ -513,11 +514,11 @@ async function detail(type, id, push = true) {
 }
 
 function audioMode(source) {
-  const label = String(source.name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').toLowerCase();
-  if (/long\s*tieng|dub/.test(label)) return 'Lồng tiếng';
-  if (/thuyet\s*minh|voice.?over/.test(label)) return 'Thuyết minh';
-  if (/vietsub|phu\s*de|sub/.test(label)) return 'Vietsub';
+  const label = String(source.name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
   if (/song\s*ngu/.test(label)) return 'Song ngữ';
+  if (/long[\s-]*tieng|\b(?:dub|lt)\b/.test(label)) return 'Lồng tiếng';
+  if (/thuyet[\s-]*minh|voice.?over|\btm\b/.test(label)) return 'Thuyết minh';
+  if (/viet[\s-]*sub|phu[\s-]*de|\b(?:sub|vs)\b/.test(label)) return 'Vietsub';
   // Unknown versions must not be silently treated as Vietsub.
   return source.behaviorHints?.bingeGroup || source.name || 'Nguồn khác';
 }
@@ -525,7 +526,8 @@ function audioMode(source) {
 function preferredStream(list, preference) {
   if (!preference) return null;
   const matches = list.filter(source => audioMode(source) === preference.audio);
-  return matches.find(source => source.name === preference.name) || matches[0] || null;
+  return matches.find(source => source.url && source.name === preference.name)
+    || matches.find(source => source.url) || matches[0] || null;
 }
 
 function rememberSource(source) {
@@ -534,7 +536,7 @@ function rememberSource(source) {
   writeStored(`vietstream-audio:${state.current.id}`, state.audioPreference);
 }
 
-async function streams(id, push = true, autoPlay = false) {
+async function streams(id, push = true, autoPlay = false, knownSources) {
   const request = state.streamRequest = (state.streamRequest || 0) + 1;
   const m = state.current;
   if (!m) return;
@@ -542,15 +544,24 @@ async function streams(id, push = true, autoPlay = false) {
   state.episodeId = id;
   status('Đang tìm nguồn phát…');
   try {
-    const { streams: available } = await api(`/stream/${m.type || 'movie'}/${encodeURIComponent(id)}.json`);
-    const list = state.selectedAudio ? (available || []).filter(source => audioMode(source) === state.selectedAudio) : available;
-    if (state.view !== 'streams' || state.current !== m || state.episodeId !== id || request !== state.streamRequest) return;
+    const hasRoute = () => state.view === 'streams' && state.current === m && state.episodeId === id && request === state.streamRequest;
+    const available = knownSources || (await getStreams(m, id)).streams;
+    if (!hasRoute()) return;
+    const usable = (available || []).filter(source => source.url || source.externalUrl);
+    let list = state.selectedAudio ? usable.filter(source => audioMode(source) === state.selectedAudio) : usable;
+    if (!list.length && m.type === 'movie' && !knownSources) {
+      const result = await getStreams(m, id, true);
+      if (!hasRoute()) return;
+      list = (result.streams || []).filter(source => (source.url || source.externalUrl)
+        && (!state.selectedAudio || audioMode(source) === state.selectedAudio));
+    }
     state.streams = list || [];
     const preference = readStored(`vietstream-audio:${m.id}`, null);
-    const preferred = preferredStream(state.streams, preference);
     const modes = [...new Set(state.streams.map(audioMode))];
-    if (autoPlay && (preferred || (modes.length === 1 && !preference))) {
-      play(preferred ? state.streams.indexOf(preferred) : 0, false);
+    const preferred = preferredStream(list, state.selectedAudio ? { ...preference, audio: state.selectedAudio } : preference)
+      || (modes.length === 1 ? preferredStream(list, { audio: modes[0] }) : null);
+    if (autoPlay && preferred) {
+      play(list.indexOf(preferred), false);
       return;
     }
     app.innerHTML = `
@@ -572,28 +583,27 @@ async function streams(id, push = true, autoPlay = false) {
               ${icon('play')}
             </button>
           `).join('')}</div>
-        ` : '<div class="empty">Phim này chưa có nguồn phát phù hợp. Hãy thử phim khác.</div>'}
+        ` : `<div class="empty"><p>${state.selectedAudio ? `Chưa có nguồn phát cho bản ${escapeHtml(state.selectedAudio)}.` : 'Phim này chưa có nguồn phát.'}</p>
+          <button class="primary" data-action="streams" data-id="${escapeHtml(id)}">Thử lại</button></div>`}
       </div>
     `;
   } catch (e) {
     if (state.view !== 'streams' || request !== state.streamRequest) return;
-    error(e);
+    app.innerHTML = `<div class="page"><button class="back" data-action="detail-back">${icon('back')}Chi tiết phim</button>
+      <p class="notice" role="alert">Không tải được nguồn phát. Kiểm tra kết nối rồi thử lại.</p>
+      <button class="primary" data-action="streams" data-id="${escapeHtml(id)}">Thử lại</button></div>`;
   }
 }
 
 function play(index, push = true) {
   const source = state.streams[index];
   if (!source) return;
-  rememberSource(source);
-  rememberEpisode(state.episodeId || state.current.id);
   setView('player', push);
-  state.hls?.destroy();
-  state.hls = null;
   app.innerHTML = `
     <div class="page player-page">
       <button class="back" data-action="streams-back">${icon('back')}Chọn nguồn khác</button>
       <h1 class="page-title">${escapeHtml(state.current?.name)}</h1>
-      <p class="page-subtitle">${escapeHtml(source.name || source.title)}</p>
+      <p class="page-subtitle" id="player-source">${escapeHtml(source.name || source.title)}</p>
       
       <div class="player-wrap" id="player-wrap">
         <div class="touch-blocker-overlay" id="touch-blocker"></div>
@@ -601,7 +611,10 @@ function play(index, push = true) {
           ${icon('lock')}<span>Khóa</span>
         </button>
       </div>
-      <p class="notice" id="player-status" hidden></p>
+      <p class="notice" id="player-status" role="status" hidden></p>
+      <button class="primary" id="player-start" hidden>${icon('play')}Bấm để phát</button>
+      <button class="secondary" data-action="player-retry" id="player-retry" hidden>Thử lại</button>
+      <a class="secondary" id="player-external" target="_blank" rel="noopener noreferrer" hidden>Mở nguồn trong trình duyệt</a>
     </div>
   `;
   const wrap = document.getElementById('player-wrap');
@@ -619,12 +632,19 @@ function play(index, push = true) {
   wrap.addEventListener('touchstart', showControlsTemporarily, { passive: true });
 
   if (source.externalUrl) {
+    rememberSource(source);
+    rememberEpisode(state.episodeId || state.current.id);
     const frame = document.createElement('iframe');
     frame.title = 'Trình phát phim';
     frame.allow = 'autoplay; fullscreen; picture-in-picture';
     frame.allowFullscreen = true;
     frame.src = source.externalUrl;
     wrap.append(frame);
+    const link = document.getElementById('player-external');
+    link.href = source.externalUrl;
+    link.hidden = false;
+    statusEl.textContent = 'Nếu video không hiện trong app, hãy mở nguồn trong trình duyệt.';
+    statusEl.hidden = false;
     return;
   }
   if (!source.url) {
@@ -639,68 +659,212 @@ function play(index, push = true) {
   video.playsInline = true;
   wrap.append(video);
   setupNextEpisode(video, wrap);
-  video.onerror = () => {
-    statusEl.hidden = false;
-    statusEl.textContent = 'Không phát được nguồn này. Hãy quay lại chọn nguồn khác.';
-  };
 
   loadVideoSource(video, source, statusEl);
 }
 
-function loadVideoSource(video, source, statusEl) {
-  state.hls?.destroy();
-  state.hls = null;
-  const isCurrent = () => state.view === "player" && video.isConnected && state.activeSource === source;
-  state.activeSource = source;
-  const attach = () => {
-    if (!isCurrent()) return;
-    if (window.Hls?.isSupported()) {
-      const h = new Hls({
-        maxBufferLength: 45,
-        maxMaxBufferLength: 90,
-        maxBufferSize: 80 * 1000 * 1000,
-        enableWorker: true,
-        lowLatencyMode: false,
-        backBufferLength: 30,
-        fragLoadingTimeOut: 20000,
-        manifestLoadingTimeOut: 15000,
-        startLevel: -1
-      });
-      state.hls = h;
-      h.loadSource(source.url);
-      h.attachMedia(video);
-      h.on(Hls.Events.MANIFEST_PARSED, () => { if (isCurrent()) video.play().catch(() => {}); });
-      h.on(Hls.Events.ERROR, (_, data) => {
-        if (data.fatal) {
-          switch (data.type) {
-            case Hls.ErrorTypes.NETWORK_ERROR:
-              h.startLoad();
-              break;
-            case Hls.ErrorTypes.MEDIA_ERROR:
-              h.recoverMediaError();
-              break;
-            default:
-              statusEl.hidden = false;
-              statusEl.textContent = `Lỗi luồng phát: ${data.details}`;
-              break;
-          }
-        }
-      });
-    } else {
-      video.src = source.url;
-      video.play().catch(() => {});
-    }
-  };
+let hlsScript;
 
-  if (window.Hls) {
-    attach();
-  } else {
+function loadHls() {
+  if (window.Hls) return Promise.resolve(window.Hls);
+  hlsScript ||= new Promise((resolve, reject) => {
     const script = document.createElement('script');
     script.src = '/hls.min.js';
-    script.onload = attach;
-    script.onerror = () => { if (isCurrent()) { video.src = source.url; video.play().catch(() => {}); } };
+    script.onload = () => resolve(window.Hls);
+    script.onerror = () => {
+      script.remove();
+      reject(Error('Could not load HLS player'));
+    };
     document.head.append(script);
+  }).catch(error => {
+    hlsScript = null;
+    throw error;
+  });
+  return hlsScript;
+}
+
+function loadVideoSource(video, preferred, statusEl) {
+  state.stopSource?.();
+  const mode = audioMode(preferred);
+  const links = new Set([preferred.url]);
+  const alternatives = state.streams.filter(source => {
+    if (!source.url || links.has(source.url) || audioMode(source) !== mode) return false;
+    links.add(source.url);
+    return true;
+  });
+  const sources = [preferred, ...alternatives];
+  const sourceLabel = document.getElementById('player-source');
+  const startButton = document.getElementById('player-start');
+  const retryButton = document.getElementById('player-retry');
+  const externalLink = document.getElementById('player-external');
+  const findEmbed = sources => sources.find(source => audioMode(source) === mode && (source.externalUrl || source.fallbackUrl));
+  let embed = findEmbed(state.streams);
+  let lookedForAlternates = false;
+  let index = 0;
+  let stopAttempt;
+  let stopped = false;
+  const isCurrentPlayer = () => !stopped && video.isConnected && state.view === 'player';
+
+  function notice(message) {
+    statusEl.textContent = message;
+    statusEl.hidden = !message;
   }
+
+  state.stopSource = () => {
+    stopped = true;
+    stopAttempt?.();
+    startButton.hidden = true;
+    startButton.onclick = null;
+  };
+
+  async function tryNext() {
+    if (++index < sources.length) return attempt(sources[index]);
+    const movie = state.current;
+    if (movie.type === 'movie' && !lookedForAlternates) {
+      lookedForAlternates = true;
+      notice('Đang tìm nguồn dự phòng cùng phiên bản…');
+      try {
+        const { streams = [] } = await getStreams(movie, movie.id, true);
+        if (!isCurrentPlayer()) return;
+        const backups = streams.filter(source => audioMode(source) === mode);
+        embed ||= findEmbed(backups);
+        for (const source of backups) {
+          if (!source.url || links.has(source.url)) continue;
+          links.add(source.url);
+          sources.push(source);
+          state.streams.push(source);
+        }
+        if (index < sources.length) return attempt(sources[index]);
+      } catch { /* Report playback failure and leave the recovery controls available. */ }
+    }
+    if (!isCurrentPlayer()) return;
+    notice('Không phát được nguồn hiện tại. Hãy chọn nguồn khác hoặc thử lại.');
+    retryButton.hidden = false;
+    if (embed) {
+      externalLink.href = embed.externalUrl || embed.fallbackUrl;
+      externalLink.hidden = false;
+    }
+  }
+
+  function attempt(source) {
+    let active = true;
+    let hls;
+    let timeout;
+    let recoveredMedia = false;
+    let recorded = false;
+    const isCurrent = () => active && isCurrentPlayer();
+    const path = source.url.split(/[?#]/)[0];
+    const direct = /.(?:mp4|m4v|webm|mov|ogv|mp3|m4a|wav|ogg|aac)$/i.test(path);
+    const isHls = /.m3u8$/i.test(path);
+    startButton.hidden = true;
+    retryButton.hidden = true;
+    externalLink.hidden = true;
+    sourceLabel.textContent = source.name || source.title || 'Nguồn phát';
+    notice(index ? 'Đang thử nguồn khác cùng phiên bản…' : 'Đang tải video…');
+
+    function fail() {
+      if (!isCurrent()) return;
+      stopAttempt();
+      tryNext();
+    }
+
+    function watchForTimeout() {
+      timeout ||= setTimeout(fail, 18000);
+    }
+
+    function clearWatchdog() {
+      clearTimeout(timeout);
+      timeout = null;
+    }
+
+    function requestPlay() {
+      video.play().catch(error => {
+        if (!isCurrent() || error.name === 'AbortError') return;
+        if (error.name === 'NotAllowedError') {
+          clearWatchdog();
+          notice('Bấm để bắt đầu phát video.');
+          startButton.hidden = false;
+          return;
+        }
+        fail();
+      });
+    }
+
+    function started() {
+      clearWatchdog();
+      startButton.hidden = true;
+      notice('');
+      if (!recorded) {
+        recorded = true;
+        rememberSource(source);
+        rememberEpisode(state.episodeId || state.current.id);
+      }
+    }
+
+    function mediaError() {
+      if (video.error) fail();
+    }
+
+    function waiting() {
+      if (!video.paused) watchForTimeout();
+    }
+
+    stopAttempt = () => {
+      if (!active) return;
+      active = false;
+      startButton.hidden = true;
+      clearWatchdog();
+      video.removeEventListener('canplay', requestPlay);
+      video.removeEventListener('playing', started);
+      video.removeEventListener('error', mediaError);
+      video.removeEventListener('waiting', waiting);
+      video.removeEventListener('pause', clearWatchdog);
+      hls?.destroy();
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    };
+
+    startButton.onclick = requestPlay;
+    video.addEventListener('canplay', requestPlay, { once: true });
+    video.addEventListener('playing', started);
+    video.addEventListener('error', mediaError);
+    video.addEventListener('waiting', waiting);
+    video.addEventListener('pause', clearWatchdog);
+    watchForTimeout();
+
+    function nativePlayback() {
+      video.src = source.url;
+    }
+
+    if (direct || video.canPlayType('application/vnd.apple.mpegurl')) {
+      nativePlayback();
+      return;
+    }
+
+    loadHls().then(Hls => {
+      if (!isCurrent()) return;
+      if (!Hls?.isSupported()) return nativePlayback();
+      hls = new Hls({ maxBufferLength: 45, maxMaxBufferLength: 90 });
+      hls.on(Hls.Events.ERROR, (_, data) => {
+        if (!isCurrent() || !data.fatal) return;
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recoveredMedia) {
+          recoveredMedia = true;
+          hls.recoverMediaError();
+        } else if (!isHls && data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR) {
+          hls.destroy();
+          hls = null;
+          nativePlayback();
+        } else {
+          fail();
+        }
+      });
+      hls.loadSource(source.url);
+      hls.attachMedia(video);
+    }).catch(() => { if (isCurrent()) nativePlayback(); });
+  }
+
+  attempt(preferred);
 }
 
 async function advanceNextEpisode(next, video, wrap, panel, retry) {
@@ -711,7 +875,7 @@ async function advanceNextEpisode(next, video, wrap, panel, retry) {
   panel.hidden = false;
   countdown.textContent = 'Đang tải tập tiếp theo…';
   try {
-    const result = await api(`/stream/${movie.type || 'series'}/${encodeURIComponent(next.id)}.json`);
+    const result = await getStreams(movie, next.id);
     if (state.view !== 'player' || state.current !== movie || state.episodeId !== previous || !video.isConnected || state.streamRequest !== request) return;
     const list = (result.streams || []).filter(source => source.url && !source.externalUrl);
     const preference = state.audioPreference || readStored(`vietstream-audio:${movie.id}`, null);
@@ -720,13 +884,13 @@ async function advanceNextEpisode(next, video, wrap, panel, retry) {
     if (!source) throw Error('Chưa có nguồn phát trực tiếp. Bạn có thể thử lại hoặc chọn nguồn khác.');
     // Keep the same video element and fullscreen container across episodes.
     // Rebuilding either would close Android WebView's native fullscreen player.
+    state.stopSource?.();
+    state.stopSource = null;
     state.playbackCleanup?.();
     state.playbackCleanup = null;
     panel.remove();
     state.episodeId = next.id;
     state.streams = result.streams || [];
-    rememberSource(source);
-    rememberEpisode(next.id);
     setupNextEpisode(video, wrap);
     const statusEl = document.getElementById('player-status');
     statusEl.hidden = true;
@@ -837,6 +1001,7 @@ document.addEventListener('click', event => {
   }
   else if (action === 'streams') streams(id, true, true);
   else if (action === 'play') play(Number(index));
+  else if (action === 'player-retry') streams(state.episodeId, false, true);
   else if (action === 'audio-filter') {
     document.querySelectorAll('[data-action="audio-filter"]').forEach(filter => {
       filter.setAttribute('aria-pressed', String(filter === button));
@@ -853,7 +1018,7 @@ document.addEventListener('click', event => {
     else goBack();
   }
   else if (action === 'streams-back') {
-    if (state.lastDetail) streams(state.episodeId || state.lastDetail.id, false);
+    if (state.lastDetail) streams(state.episodeId || state.lastDetail.id, false, false, state.streams);
     else goBack();
   }
   else if (action === 'back') goBack();

@@ -11,6 +11,15 @@ const {
   extractUrlParam
 } = require('../utils');
 
+function mediaUrl(value) {
+  if (typeof value !== 'string') return undefined;
+  try {
+    value = value.trim();
+    const url = new URL(value.startsWith('//') ? 'https:' + value : value);
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href;
+  } catch { /* The provider has no usable URL for this entry. */ }
+}
+
 /**
  * Lớp nền chung cho mọi nguồn phim.
  * Mỗi provider cần cài: search(q), listCatalog(kind, extra), detail(slug)
@@ -94,14 +103,15 @@ class BaseProvider {
       return items.find((e) => /full|fullhd/i.test(`${e.name || ''} ${e.slug || ''}`)) || items[0];
     }
     const target = parseInt(epNum, 10) || 1;
-    let pool = items.filter((e) => parseEpNum(e.name) === target || parseEpNum(e.slug) === target);
-    if (!pool.length && target >= 1 && target <= items.length) pool = [items[target - 1]];
-    return pool[0] || null;
+    const exact = items.find(e => parseEpNum(e.name) === target || parseEpNum(e.slug) === target);
+    if (exact) return exact;
+    const positional = items[target - 1];
+    return positional && !parseEpNum(positional.name) && !parseEpNum(positional.slug) ? positional : null;
   }
 
   // ---------- Xây stream / meta ----------
 
-  makeStream({ movieName, epLabel, audio, quality, url, externalUrl, headers }) {
+  makeStream({ movieName, epLabel, audio, quality, url, externalUrl, fallbackUrl, headers }) {
     const q = quality || 'HD';
     const stream = {
       name: `${this.name}\n${q} · ${audio || 'Vietsub'}`,
@@ -113,6 +123,7 @@ class BaseProvider {
     };
     // tag nội bộ (không serialise ra JSON) để routes biết stream thuộc nguồn nào
     Object.defineProperty(stream, '_providerId', { value: this.id, enumerable: false });
+    Object.defineProperty(stream, '_fallbackUrl', { value: mediaUrl(fallbackUrl), enumerable: false });
     if (externalUrl) {
       stream.externalUrl = externalUrl;
       stream.title = `${stream.title} • Mở bằng trình duyệt`;
@@ -197,17 +208,25 @@ class BaseProvider {
       const ep = this.pickEpisode(items, epNum, isMovie);
       if (!ep) continue;
       const audio = detectAudio(server.serverName, detectAudio(d.lang, 'Vietsub'));
-      const src = await this.extractStreamItem(ep);
-      if (!src) continue;
+      let src;
+      try {
+        src = await this.extractStreamItem(ep);
+      } catch {
+        // One failing server should not suppress the remaining sources.
+      }
+      const url = mediaUrl(src?.url);
+      const externalUrl = url ? undefined : mediaUrl(src?.externalUrl) || mediaUrl(ep.embed);
+      if (!url && !externalUrl) continue;
       streams.push(
         this.makeStream({
           movieName: d.name,
           epLabel: isMovie ? ep.name || 'Full' : `Tập ${epNum}`,
           audio,
           quality: qualityFromText(ep.filename || ep.name, d.quality),
-          url: src.url,
-          externalUrl: src.externalUrl,
-          headers: src.headers || { 'User-Agent': require('../config').CONFIG.userAgent, Referer: this.cfg.referer }
+          url,
+          externalUrl,
+          fallbackUrl: url ? ep.embed : undefined,
+          headers: src?.headers || { 'User-Agent': require('../config').CONFIG.userAgent, Referer: this.cfg.referer }
         })
       );
     }
