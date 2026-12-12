@@ -31,6 +31,9 @@ test('animated feature with Full metadata is a playable movie even from an old s
   const { meta } = await fetch(`${base}/meta/series/kk_${slug}.json?web=1`).then(r => r.json());
   assert.equal(meta.type, 'movie');
   assert.equal(meta.videos, undefined);
+  const legacy = await fetch(`${base}/meta/series/kk_${slug}.json`).then(r => r.json());
+  assert.equal(legacy.meta.type, 'series');
+  assert.equal(legacy.meta.videos[0].id, `kk_${slug}:1:1`);
   const { streams } = await fetch(`${base}/stream/movie/${meta.id}.json?web=1`).then(r => r.json());
   assert.equal(streams[0].url, 'https://example.test/conan.m3u8');
 });
