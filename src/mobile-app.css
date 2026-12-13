@@ -22,6 +22,7 @@
 body { margin: 0; min-width: 320px; background: radial-gradient(ellipse at 68% 0%, #221730 0, transparent 560px), var(--canvas); }
 button, input, select { font: inherit; }
 button { cursor: pointer; color: inherit; }
+.inline-content { display: contents; }
 [data-ui] { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 [data-ui="button"], [data-ui="pressable"] { transition: background-color .16s, border-color .16s, color .16s, transform .16s, box-shadow .16s; }
 [data-ui]:not(:disabled):active { transform: scale(.975); }
@@ -30,7 +31,6 @@ button:disabled { opacity: .45; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 a { color: inherit; text-decoration: none; }
 p, h1, h2 { overflow-wrap: anywhere; }
-.icon-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
 .icon {
   width: 20px;
   height: 20px;
@@ -259,8 +259,6 @@ button .icon { width: 18px; height: 18px; }
 .movie-facts dl > div { min-width: 0; border-bottom: 1px solid var(--line); padding: 12px 0; }
 .movie-facts dt { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
 .movie-facts dd { margin: 0; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
-.movie-fact-note { margin-left: 8px; color: var(--muted); font-size: 11px; white-space: nowrap; }
-.movie-facts a { color: var(--accent); text-decoration: underline; }
 
 .search-control {
   display: flex;

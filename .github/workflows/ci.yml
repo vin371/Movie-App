@@ -43,11 +43,10 @@ jobs:
           node server.js > /tmp/vietstream-server.log 2>&1 &
           curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused http://localhost:7001/app -o /tmp/vietstream-app.html
           grep -F '/pwa/manifest.webmanifest' /tmp/vietstream-app.html
+          grep -q 'id="cpmv-shell"' /tmp/vietstream-app.html
           grep -q 'data-ui="pressable"' /tmp/vietstream-app.html
-          grep -q 'id="icon-audio"' /tmp/vietstream-app.html
-          ! grep -Eq '</?ui-(button|pressable)' /tmp/vietstream-app.html
-          grep -q 'data-ui="button"' dist/web/mobile-app.js
-          ! grep -Eq '</?ui-(button|pressable)' dist/web/mobile-app.js
+          grep -q 'data-ui="button"' /tmp/vietstream-app.html
+          grep -q 'cpmv:shell-ready' dist/web/mobile-app.js
           for path in /web /api/search?q=x /manifest.json /mobile-app.css /mobile-app.js /sw.js /favicon.svg /pwa/install.js /pwa/manifest.webmanifest /pwa/cpmv-180.png /pwa/cpmv-192.png /pwa/cpmv-512.png /pwa/cpmv-maskable-512.png; do
             curl --fail --silent --show-error "http://localhost:7001$path" -o /dev/null
           done

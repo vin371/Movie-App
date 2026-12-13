@@ -58,7 +58,7 @@ test('movie info keeps valid release dates and credits and ignores source upload
   assert.equal(movieInfo(local).released, undefined);
   assert.deepEqual(movieInfo(local, catalog), {
     released: '2024-02-29', releaseSource: 'IMDb', seriesPremiere: true,
-    writer: ['Vince Gilligan'], director: ['Michelle MacLaren'], cast: [], country: [], genres: [], imdbRating: 9.5
+    writer: ['Vince Gilligan'], director: ['Michelle MacLaren'], cast: [], country: [], genres: []
   });
   assert.equal(movieInfo({ ...local, released: '2025-03-01' }, catalog).seriesPremiere, false);
 });

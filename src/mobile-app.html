@@ -20,64 +20,6 @@
   <script src="/mobile-app.js" defer></script>
 </head>
 <body>
-  <!-- ui-icons -->
-  <header class="topbar">
-    <div class="topbar-inner">
-      <a class="brand" href="#home" aria-label="CPMV Play · Trang chủ">
-        <img class="brand-mark" src="/favicon.svg" width="38" height="38" alt="">
-        <span>CPMV <span class="brand-accent">Play</span></span>
-      </a>
-      <nav class="desktop-nav" aria-label="Điều hướng chính">
-        <ui-pressable data-view="home">Khám phá</ui-pressable>
-        <ui-pressable data-view="new">Phim mới</ui-pressable>
-        <ui-pressable data-view="search">Tìm kiếm</ui-pressable>
-        <ui-pressable data-view="library">Tủ phim</ui-pressable>
-        <ui-pressable data-action="more" aria-haspopup="dialog">Thêm</ui-pressable>
-      </nav>
-      <div class="header-actions">
-        <ui-pressable class="icon-button install-button" id="install-app" type="button" aria-label="Cài CPMV Play" title="Cài CPMV Play" hidden>
-          <svg class="icon" aria-hidden="true"><use href="#icon-install"/></svg><span>Cài app</span>
-        </ui-pressable>
-      </div>
-    </div>
-  </header>
-  <main id="app-content"></main>
-  <nav class="bottom-nav" aria-label="Điều hướng chính">
-    <ui-pressable data-view="home"><span class="tab-icon"><svg class="icon" aria-hidden="true"><use href="#icon-home"/></svg></span>Khám phá</ui-pressable>
-    <ui-pressable data-view="new"><span class="tab-icon"><svg class="icon" aria-hidden="true"><use href="#icon-new"/></svg></span>Phim mới</ui-pressable>
-    <ui-pressable class="nav-search" data-view="search"><span class="tab-icon"><svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg></span>Tìm kiếm</ui-pressable>
-    <ui-pressable data-view="library"><span class="tab-icon"><svg class="icon" aria-hidden="true"><use href="#icon-bookmark"/></svg><span id="library-count" class="library-count" aria-hidden="true" hidden></span></span>Tủ phim</ui-pressable>
-    <ui-pressable data-action="more" aria-haspopup="dialog"><span class="tab-icon"><svg class="icon" aria-hidden="true"><use href="#icon-more"/></svg></span>Thêm</ui-pressable>
-  </nav>
-  <dialog class="more-dialog" id="more-dialog" aria-labelledby="more-title">
-    <div class="more-heading">
-      <h2 id="more-title">Danh mục</h2>
-      <ui-pressable class="icon-button" type="button" data-action="close-more" aria-label="Đóng"><svg class="icon" aria-hidden="true"><use href="#icon-clear"/></svg></ui-pressable>
-    </div>
-    <nav class="more-tabs" aria-label="Danh mục khác">
-      <ui-pressable class="row-button" data-view="series"><svg class="icon" aria-hidden="true"><use href="#icon-series"/></svg>Phim bộ</ui-pressable>
-      <ui-pressable class="row-button" data-view="cinema"><svg class="icon" aria-hidden="true"><use href="#icon-ticket"/></svg>Chiếu rạp</ui-pressable>
-      <ui-pressable class="row-button" data-view="watched"><svg class="icon" aria-hidden="true"><use href="#icon-history"/></svg>Đã xem</ui-pressable>
-    </nav>
-    <ui-pressable class="row-button data-entry" data-action="transfer"><svg class="icon" aria-hidden="true"><use href="#icon-backup"/></svg>Sao lưu dữ liệu</ui-pressable>
-  </dialog>
-  <dialog class="more-dialog data-dialog" id="data-dialog" aria-labelledby="data-title">
-    <div class="more-heading">
-      <h2 id="data-title">Sao lưu dữ liệu</h2>
-      <ui-pressable class="icon-button" type="button" data-action="close-data" aria-label="Đóng"><svg class="icon" aria-hidden="true"><use href="#icon-clear"/></svg></ui-pressable>
-    </div>
-    <p>Sao chép dữ liệu ở app cũ. Mở mục này trong app mới, dán mã rồi chọn Khôi phục.</p>
-    <textarea id="backup-code" rows="5" aria-label="Mã sao lưu" placeholder="Mã sao lưu" autocomplete="off" spellcheck="false"></textarea>
-    <div class="actions">
-      <ui-button class="secondary" type="button" data-action="copy-data">Sao chép dữ liệu</ui-button>
-      <ui-button class="primary" type="button" data-action="restore-data">Khôi phục</ui-button>
-    </div>
-    <p id="backup-status" role="status" hidden></p>
-  </dialog>
-  <aside class="install-tip" id="install-tip" aria-labelledby="install-title" hidden>
-    <strong id="install-title">Cài CPMV Play</strong>
-    <p id="install-guide"></p>
-    <ui-button class="secondary" id="install-close" type="button">Đã hiểu</ui-button>
-  </aside>
+  <div id="cpmv-shell"><!-- app-shell --></div>
 </body>
 </html>

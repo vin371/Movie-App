@@ -2,6 +2,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
+const { renderToStaticMarkup } = require('react-dom/server');
+const UI = require('../dist/render-web.cjs');
 
 function fixture() {
   const elements = new Map();
@@ -12,6 +14,14 @@ function fixture() {
   }
   const storage = new Map();
   const context = vm.createContext({
+    require: module => {
+      if (module === './web-ui.jsx') return UI;
+      if (module === './web-renderer') return {
+        render: (target, content) => { target.innerHTML = renderToStaticMarkup(content); },
+        unmountWithin() {}
+      };
+      return require(module);
+    },
     document: { getElementById(id) { return elements.get(id) || elements.set(id, element()).get(id); },
       createElement: element, querySelector: element, querySelectorAll: () => [], addEventListener() {} },
     window: { scrollTo() {} }, navigator: {}, console, setTimeout, clearTimeout, clearInterval,
@@ -26,7 +36,7 @@ test('10,000 episodes render only 25; saved episode opens its correct page and s
   const f = fixture();
   f.run(`state.current = {id:'series', type:'series', videos: Array.from({length:10000}, (_,i) => ({id:'ep'+(i+1), title:'Tập '+(i+1)}))}; rememberEpisode('ep9876'); renderEpisodes();`);
   const html = f.elements.get('episode-browser').innerHTML;
-  assert.equal((html.match(/class="episode-chip /g) || []).length, 25);
+  assert.equal((html.match(/class="episode-chip[ "]/g) || []).length, 25);
   assert.match(html, /is-current[^]*data-id="ep9876" aria-current="true"/);
   assert.match(html, /data-index="395" aria-pressed="true"/);
   assert.match(html, /Xem tiếp: Tập 9876/);

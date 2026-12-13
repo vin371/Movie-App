@@ -16,7 +16,7 @@ APK Android đã cài cũng tải giao diện từ cùng địa chỉ Render. C�
 
 ### GitHub Actions và Render
 
-Giao diện web dùng Button, Pressable và Icon từ gluestack-ui. Chạy **npm run build** để xuất HTML, JavaScript và CSS vào **dist/web**. Lệnh **npm start** tự build trước khi khởi động để tiện chạy tại máy.
+Giao diện web chạy ReactJS và dùng Button, Pressable và Icon từ gluestack-ui. Chạy **npm run build** để xuất HTML, JavaScript và CSS vào **dist/web**. Lệnh **npm start** tự build trước khi khởi động để tiện chạy tại máy. Chạy **node --test tests/*.test.js** sau khi build để kiểm tra luồng xem và giao diện.
 
 GitHub Actions chạy kiểm tra cú pháp, kiểm thử phát phim và kiểm tra các điểm truy cập web trên PR hoặc khi push lên **main**. Render tự triển khai nhánh **main** sau khi các kiểm tra GitHub thành công. Web Service và PWA dùng cùng máy chủ Node.js với API.
 

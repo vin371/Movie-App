@@ -24,7 +24,6 @@ function movieInfo(local, catalog = {}) {
   };
   const sourceDay = day(local.released);
   const released = sourceDay || day(catalog.released);
-  const rating = Number(catalog.imdbRating);
   return {
     released,
     releaseSource: released && (sourceDay ? 'provider' : 'IMDb'),
@@ -33,8 +32,7 @@ function movieInfo(local, catalog = {}) {
     writer: preferred('writer'),
     cast: preferred('cast'),
     country: preferred('country'),
-    genres: preferred('genres'),
-    imdbRating: rating > 0 && rating <= 10 ? rating : undefined
+    genres: preferred('genres')
   };
 }
 
@@ -44,7 +42,7 @@ async function loadMovieInfo(local, id) {
   const type = local.type === 'series' ? 'series' : 'movie';
   const response = await cached(`movie-info:${type}:${imdb}`, 6 * 3600 * 1000,
     () => getJson(`${CONFIG.cinemetaUrl}/meta/${type}/${imdb}.json`, { timeout: 3000 }));
-  return { ...movieInfo(local, response?.meta), imdbId: imdb };
+  return movieInfo(local, response?.meta);
 }
 
 module.exports = { loadMovieInfo, movieInfo };

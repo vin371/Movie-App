@@ -7,27 +7,36 @@ const { Resvg } = require('@resvg/resvg-js');
 
 const root = path.join(__dirname, '..');
 const output = path.join(root, 'dist', 'web');
-const primitives = path.join(root, 'dist', 'web-primitives.cjs');
+const serverRenderer = path.join(root, 'dist', 'render-web.cjs');
 const source = name => path.join(root, 'src', name);
-
-mkdirSync(output, { recursive: true });
-buildSync({
-  entryPoints: [path.join(__dirname, 'web-primitives.jsx')],
+const common = {
   bundle: true,
-  platform: 'node',
-  outfile: primitives,
   minify: true,
   define: { 'process.env.NODE_ENV': '"production"' },
   alias: { 'react-native': 'react-native-web' },
-  external: ['react', 'react-dom', 'react-dom/server'],
   mainFields: ['module', 'main'],
   resolveExtensions: ['.web.jsx', '.web.js', '.tsx', '.ts', '.jsx', '.js', '.json']
+};
+
+mkdirSync(output, { recursive: true });
+buildSync({
+  ...common,
+  entryPoints: [path.join(__dirname, 'render-web.jsx')],
+  platform: 'node',
+  outfile: serverRenderer,
+  external: ['react', 'react-dom', 'react-dom/server']
+});
+buildSync({
+  ...common,
+  entryPoints: [source('web-entry.jsx')],
+  platform: 'browser',
+  target: 'chrome80',
+  outfile: path.join(output, 'mobile-app.js')
 });
 
-const { compileControls, iconSprite, brandIcon } = require(primitives);
+const { renderShell, brandIcon } = require(serverRenderer);
 const html = readFileSync(source('mobile-app.html'), 'utf8');
-writeFileSync(path.join(output, 'mobile-app.html'), compileControls(html.replace('<!-- ui-icons -->', iconSprite())));
-writeFileSync(path.join(output, 'mobile-app.js'), compileControls(readFileSync(source('mobile-app.js'), 'utf8')));
+writeFileSync(path.join(output, 'mobile-app.html'), html.replace('<!-- app-shell -->', () => renderShell()));
 copyFileSync(source('mobile-app.css'), path.join(output, 'mobile-app.css'));
 const iconDirectory = path.join(output, 'pwa');
 mkdirSync(iconDirectory, { recursive: true });
@@ -39,4 +48,4 @@ for (const [file, width, maskable] of [
   const renderer = new Resvg(brandIcon({ maskable }), { fitTo: { mode: 'width', value: width } });
   writeFileSync(path.join(iconDirectory, file), renderer.render().asPng());
 }
-console.log('Built CPMV Play web UI with Gluestack Button, Pressable and Icon.');
+console.log('Built CPMV Play React UI with Gluestack Button, Pressable and Icon.');
