@@ -138,11 +138,12 @@ function selectAudio(mode) {
 
 const saved = () => { try { return JSON.parse(localStorage.getItem('vietstream-library') || '[]'); } catch { return []; } };
 function updateLibraryTab(items = saved()) {
-  const count = document.getElementById('library-count');
-  if (!count) return;
-  count.hidden = !items.length;
-  count.textContent = items.length > 99 ? '99+' : String(items.length);
-  count.closest?.('button')?.setAttribute('aria-label', items.length ? `Tủ phim, ${items.length} phim đã lưu` : 'Tủ phim');
+  UI.publishLibrary(items);
+  document.querySelectorAll('[data-library-count]').forEach(count => {
+    count.hidden = !items.length;
+    count.textContent = items.length > 99 ? '99+' : String(items.length);
+    count.closest('button').setAttribute('aria-label', items.length ? `Tủ phim, ${items.length} phim đã lưu` : 'Tủ phim');
+  });
 }
 
 function backupMovie(movie) {
@@ -251,7 +252,6 @@ function releaseWakeLock() {
 }
 
 function setView(view, push = true) {
-  clearTimeout(state.carouselTimer);
   state.stopVoice?.();
   if (view !== 'search') state.searchRequest?.abort();
   if (state.view === 'player') {
@@ -274,6 +274,8 @@ function setView(view, push = true) {
     });
   }
   state.view = view;
+  const shell = document.getElementById('cpmv-shell');
+  if (shell) shell.dataset.screen = view;
   const request = state.viewRequest = (state.viewRequest || 0) + 1;
   const tabs = [...document.querySelectorAll('nav [data-view]')];
   if (tabs.some(button => button.dataset.view === view)) state.activeTab = view;
@@ -371,55 +373,20 @@ const catalog = async (type, id) => {
 async function home(push = true) {
   const request = setView('home', push);
   status('Đang tải phim…');
-  const [featured, other, seriesList] = await Promise.all([
+  const [featured, other, seriesList, cinema] = await Promise.all([
     catalog('movie', 'kkphim-phim-le'),
     catalog('movie', 'phim4k-phim-le'),
-    catalog('series', 'kkphim-phim-bo')
+    catalog('series', 'kkphim-phim-bo'),
+    catalog('movie', 'kkphim-chieu-rap')
   ]);
   if (request !== state.viewRequest) return;
-  state.items = [...featured, ...other, ...seriesList];
+  state.items = [...featured, ...other, ...seriesList, ...cinema];
   if (!state.items.length) {
     renderPage(UI.PageError, { message: 'Hiện chưa tải được danh sách phim.' });
     return;
   }
   const films = [...new Map(state.items.map(film => [film.id, film])).values()].slice(0, 5);
-  renderPage(UI.Home, { featured, movies: other, shows: seriesList });
-  setupCarousel(films);
-}
-
-function setupCarousel(films) {
-  const carousel = document.getElementById('featured');
-  const slide = carousel.querySelector('.featured-slide');
-  let index = 0;
-  function show(next) {
-    index = (next + films.length) % films.length;
-    const movie = films[index];
-    show(slide, UI.Hero, { movie, key: movie.id, saved: saved().some(item => item.id === movie.id) });
-  }
-  function schedule() {
-    clearTimeout(state.carouselTimer);
-    if (films.length < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    state.carouselTimer = setTimeout(() => {
-      if (!carousel.isConnected) return;
-      if (!document.hidden && !slide.matches(':focus-within')) show(index + 1);
-      schedule();
-    }, 6000);
-  }
-  show(0);
-  if (films.length === 1) return;
-  schedule();
-  let start;
-  slide.addEventListener('touchstart', event => { start = event.changedTouches[0]; }, {passive:true});
-  slide.addEventListener('touchend', event => {
-    if (!start) return;
-    const end = event.changedTouches[0];
-    const dx = end.clientX - start.clientX;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(end.clientY - start.clientY)) {
-      show(index + (dx < 0 ? 1 : -1));
-      schedule();
-    }
-    start = null;
-  }, {passive:true});
+  renderPage(UI.Home, { films, featured, movies: other, shows: seriesList, cinema });
 }
 
 async function newest(push = true) {
@@ -629,8 +596,7 @@ async function detail(type, id, push = true) {
     state.selectedAudio = '';
     state.lastDetail = { type: m.type, id };
     const showEpisodes = hasEpisodePicker(m);
-    const inLibrary = saved().some(x => x.id === m.id);
-    renderPage(UI.MovieDetail, { movie: m, showEpisodes, saved: inLibrary });
+    renderPage(UI.MovieDetail, { movie: m, showEpisodes });
     show(document.getElementById('movie-facts'), UI.MovieFacts, { movie: m });
     if (showEpisodes) renderEpisodes();
     prepareAudioPicker(m);
@@ -1073,12 +1039,6 @@ function toggleLibrary(id) {
   list = list.some(x => x.id === id) ? list.filter(x => x.id !== id) : [...list, item];
   writeStored('vietstream-library', list);
   updateLibraryTab(list);
-  const button = document.querySelector('[data-action="library-toggle"]');
-  if (button?.dataset.id === id) {
-    const inLibrary = list.some(item => item.id === id);
-    button.setAttribute('aria-pressed', String(inLibrary));
-    show(document.getElementById('library-label'), UI.LibraryLabel, { saved: inLibrary });
-  }
 }
 
 document.addEventListener('click', event => {
@@ -1105,7 +1065,7 @@ document.addEventListener('click', event => {
   else if (action === 'more') more.showModal();
   else if (action === 'close-more') more.close();
   else if (action === 'transfer') {
-    more.close();
+    if (more.open) more.close();
     document.getElementById('backup-status').hidden = true;
     data.showModal();
   }
@@ -1165,12 +1125,19 @@ document.addEventListener('click', event => {
     else goBack();
   }
   else if (action === 'back') goBack();
-  else if (action === 'home') home();
+  else if (action === 'home') {
+    event.preventDefault();
+    home();
+  }
 });
 
-document.querySelector('.brand').onclick = e => {
-  e.preventDefault();
-  home();
+const headerSearch = document.getElementById('site-search');
+if (headerSearch) headerSearch.onsubmit = event => {
+  event.preventDefault();
+  state.searchQuery = event.currentTarget.elements.q.value.trim();
+  writeStored('vietstream-search', state.searchQuery);
+  search();
+  document.getElementById('search-box')?.focus({ preventScroll: true });
 };
 
 updateLibraryTab();

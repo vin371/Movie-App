@@ -53,6 +53,18 @@ test('search text survives state recreation including clearing', () => {
   assert.equal(f.run(`readStored('vietstream-search', 'fallback')`), '');
 });
 
+test('home renders the first featured film together with the cinema rail', async () => {
+  const f = fixture();
+  f.context.fetch = async path => ({ ok: true, json: async () => ({
+    metas: path.includes('chieu-rap') ? [{ id: 'cinema', name: 'Phim chiếu rạp' }]
+      : [{ id: 'featured', name: 'Phim nổi bật đầu tiên', background: 'https://example.test/banner.jpg' }]
+  }) });
+  await f.run('home(false)');
+  const html = f.elements.get('app-content').innerHTML;
+  assert.match(html, /class="hero"[^]*<h1>Phim nổi bật đầu tiên<\/h1>/);
+  assert.match(html, /class="cinema-picks"[^]*Phim chiếu rạp/);
+});
+
 test('voice search requests Vietnamese speech and submits the transcript as a movie query', () => {
   const f = fixture();
   let recognition;

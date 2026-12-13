@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, Icon, Pressable } from './web-controls';
 
 export { Icon };
@@ -18,11 +18,26 @@ export function PageError({ message }) {
   </div>;
 }
 
-export function LibraryLabel({ saved }) {
+const emptyLibrary = new Set();
+let libraryIds = emptyLibrary;
+const libraryListeners = new Set();
+
+export function publishLibrary(items) {
+  libraryIds = new Set(items.map(item => item.id));
+  for (const notify of libraryListeners) notify();
+}
+
+function subscribeLibrary(notify) {
+  libraryListeners.add(notify);
+  return () => libraryListeners.delete(notify);
+}
+
+function LibraryLabel({ saved }) {
   return <><Icon name={saved ? 'check' : 'bookmark'} />{saved ? 'Đã lưu' : 'Lưu vào tủ phim'}</>;
 }
 
-function LibraryButton({ movie, saved }) {
+function LibraryButton({ movie }) {
+  const saved = useSyncExternalStore(subscribeLibrary, () => libraryIds, () => emptyLibrary).has(movie.id);
   return <Button className="secondary" data-action="library-toggle" aria-pressed={saved} data-id={movie.id}>
     <span className="inline-content" id="library-label"><LibraryLabel saved={saved} /></span>
   </Button>;
@@ -63,16 +78,63 @@ function MovieRail({ id, title, items }) {
   </section>;
 }
 
-export function Home({ featured, movies, shows }) {
+function FeaturedFilms({ films }) {
+  const [index, setIndex] = useState(0);
+  const slide = useRef(null);
+  const touch = useRef(null);
+  const change = direction => setIndex(current => (current + direction + films.length) % films.length);
+
+  useEffect(() => {
+    if (films.length < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const timer = setInterval(() => {
+      if (!document.hidden && !slide.current?.matches(':focus-within')) {
+        setIndex(current => (current + 1) % films.length);
+      }
+    }, 6000);
+    return () => clearInterval(timer);
+  }, [films.length, index]);
+
+  function swipe(event) {
+    const start = touch.current;
+    touch.current = null;
+    if (!start || films.length < 2) return;
+    const { clientX, clientY } = event.changedTouches[0];
+    const dx = clientX - start.clientX;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(clientY - start.clientY)) change(dx < 0 ? 1 : -1);
+  }
+
+  return <section id="featured" aria-label="Phim nổi bật">
+    <div className="featured-slide" ref={slide} onTouchStart={event => { touch.current = event.changedTouches[0]; }} onTouchEnd={swipe} onTouchCancel={() => { touch.current = null; }}>
+      <Hero key={films[index].id} movie={films[index]} />
+    </div>
+  </section>;
+}
+
+function CinemaPicks({ items }) {
+  return <section className="cinema-picks" aria-labelledby="cinema-picks-title">
+    <div className="picks-heading"><Icon name="ticket" /><h2 id="cinema-picks-title">Chiếu rạp</h2></div>
+    <div className="picks-list">{items.slice(0, 3).map(item => <Pressable key={item.id} className="pick-film" data-action="detail" data-id={item.id} data-type={item.type || 'movie'}>
+      <Poster src={item.poster || item.background} className="pick-poster" />
+      <span className="pick-copy"><strong>{item.name}</strong><small>{item.releaseInfo || item.year}</small></span>
+      <Icon name="next" />
+    </Pressable>)}</div>
+    <Pressable className="picks-more" data-view="cinema">Xem phim chiếu rạp <Icon name="next" /></Pressable>
+  </section>;
+}
+
+export function Home({ films, featured, movies, shows, cinema }) {
   return <>
-    <section id="featured" aria-label="Phim nổi bật"><div className="featured-slide" id="featured-slide" /></section>
+    <div className={`home-highlight${cinema.length ? ' with-picks' : ''}`}>
+      <FeaturedFilms films={films} />
+      {cinema.length > 0 && <CinemaPicks items={cinema} />}
+    </div>
     <MovieRail id="latest" title="Phim mới cập nhật" items={featured} />
     <MovieRail id="movies" title="Phim lẻ" items={movies} />
     <MovieRail id="shows" title="Phim bộ" items={shows.slice(0, 12)} />
   </>;
 }
 
-export function Hero({ movie, saved }) {
+function Hero({ movie }) {
   const artwork = movie.background || movie.poster;
   return <div className="hero">
     {artwork && <img className="hero-image" src={artwork} alt="" fetchpriority="high" />}
@@ -85,15 +147,15 @@ export function Hero({ movie, saved }) {
       {movie.description && <p className="hero-copy">{movie.description}</p>}
       <div className="actions">
         <Button className="primary" data-action="detail" data-id={movie.id} data-type={movie.type || 'movie'}><Icon name="play" />Xem phim</Button>
-        <LibraryButton movie={movie} saved={saved} />
+        <LibraryButton movie={movie} />
       </div>
     </div>
   </div>;
 }
 
 export function CatalogPage({ title, subtitle, items, empty, local = false, gridClass }) {
-  return <div className="page"><h1 className="page-title">{title}</h1>
-    {subtitle && <p className="page-subtitle">{subtitle}</p>}
+  return <div className="page catalog-page"><header className="page-heading"><h1 className="page-title">{title}</h1>
+    {subtitle && <p className="page-subtitle">{subtitle}</p>}</header>
     {items.length ? <MovieGrid items={items} className={gridClass} /> : <Empty>
       {local && <Icon name="bookmark" />}<p>{empty}</p>
       {local && <Button className="primary" data-action="home">Khám phá phim</Button>}
@@ -102,8 +164,8 @@ export function CatalogPage({ title, subtitle, items, empty, local = false, grid
 }
 
 export function SearchPage({ query }) {
-  return <div className="page"><h1 className="page-title">Tìm kiếm</h1>
-    <div className="search-control">
+  return <div className="page search-page"><header className="page-heading"><h1 className="page-title">Tìm kiếm</h1>
+    <div className="search-control" role="search">
       <Icon name="search" />
       <input type="search" className="search-input" id="search-box" aria-label="Tên phim" placeholder="Nhập tên phim…" autoComplete="off" maxLength={160} defaultValue={query} />
       <Pressable className="icon-button clear-search" data-action="search-clear" aria-label="Xóa tìm kiếm"><Icon name="clear" /></Pressable>
@@ -111,7 +173,7 @@ export function SearchPage({ query }) {
         <span className="inline-content" id="voice-icon"><Icon name="mic" /></span>
       </Pressable>
     </div>
-    <p className="voice-status" id="voice-status" role="status" hidden />
+    <p className="voice-status" id="voice-status" role="status" hidden /></header>
     <div id="search-results" />
   </div>;
 }
@@ -121,7 +183,7 @@ export function SearchResults({ items, suggestion }) {
     {suggestion && <div className="search-suggestion"><span>Có thể bạn muốn tìm</span>
       <Pressable className="suggestion-title" data-action="search-suggestion" data-query={suggestion}>{suggestion}</Pressable>
     </div>}
-    <p className="search-count" role="status">{items.length} kết quả</p><MovieGrid items={items} />
+    <p className="search-count" role="status">{items.length} kết quả</p><MovieGrid items={items} className="grid search-results-grid" />
   </>;
 }
 
@@ -145,10 +207,11 @@ export function MovieFacts({ movie, extra = {} }) {
   return <><h2>Thông tin phim</h2><dl>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></>;
 }
 
-export function MovieDetail({ movie, showEpisodes, saved }) {
+export function MovieDetail({ movie, showEpisodes }) {
   return <div className="page detail-page">
     <Button className="back" data-action="back"><Icon name="back" />Quay lại</Button>
     <div className="detail">
+      {movie.background && <img className="detail-backdrop" src={movie.background} alt="" />}
       <Poster src={movie.poster || movie.background} className="detail-poster" />
       <div className="detail-heading"><div className="eyebrow">{movie.type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</div><h1>{movie.name}</h1>
         <div className="meta-line">
@@ -156,15 +219,19 @@ export function MovieDetail({ movie, showEpisodes, saved }) {
           {movie.runtime && <span>{movie.runtime}</span>}
         </div>
       </div>
-      <div className="actions"><LibraryButton movie={movie} saved={saved} /></div>
+      <div className="actions"><LibraryButton movie={movie} /></div>
     </div>
-    <section id="audio-picker" />
-    {movie.description && <section className="synopsis">
-      <Pressable className="synopsis-toggle" data-action="disclosure" aria-expanded="false" aria-controls="synopsis-text">Nội dung <Icon name="down" /></Pressable>
-      <p className="description" id="synopsis-text" hidden>{movie.description}</p>
-    </section>}
-    {showEpisodes && <section id="episode-browser" />}
-    <section className="movie-facts" id="movie-facts" />
+    <div className="detail-sections">
+      <div className="detail-playback">
+        <section id="audio-picker" />
+        {showEpisodes && <section id="episode-browser" />}
+        {movie.description && <section className="synopsis">
+          <Pressable className="synopsis-toggle" data-action="disclosure" aria-expanded="true" aria-controls="synopsis-text">Nội dung <Icon name="down" /></Pressable>
+          <p className="description" id="synopsis-text">{movie.description}</p>
+        </section>}
+      </div>
+      <section className="movie-facts" id="movie-facts" />
+    </div>
   </div>;
 }
 
@@ -220,10 +287,10 @@ export function AudioPicker({ modes, selected, showEpisodes }) {
 }
 
 export function SourcesPage({ name, sources = [], modes, selected, retryId, failed }) {
-  return <div className="page">
+  return <div className="page sources-page">
     <Button className="back" data-action="detail-back"><Icon name="back" />Chi tiết phim</Button>
     {failed ? <><p className="notice" role="alert">Không tải được nguồn phát. Kiểm tra kết nối rồi thử lại.</p><Button className="primary" data-action="streams" data-id={retryId}>Thử lại</Button></> : <>
-      <h1 className="page-title">{name}</h1><p className="page-subtitle">Chọn nguồn phát</p>
+      <header className="page-heading"><h1 className="page-title">{name}</h1><p className="page-subtitle">Chọn nguồn phát</p></header>
       {modes.length > 1 && <div className="actions" role="group" aria-label="Lọc theo phiên bản âm thanh">
         <Button className="secondary" data-action="audio-filter" data-mode="" aria-pressed="true">Tất cả</Button>
         {modes.map(mode => <Button key={mode} className="secondary" data-action="audio-filter" data-mode={mode} aria-pressed="false">{mode}</Button>)}
