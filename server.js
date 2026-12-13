@@ -12,7 +12,7 @@ app.disable('x-powered-by');
 app.use(cors({ origin: true }));
 // Revalidate the remotely served UI so installed WebViews receive web updates.
 app.use((req, res, next) => {
-  if (['/app', '/app/1', '/mobile-app.js', '/mobile-app.css', '/favicon.svg', '/pwa/install.js', '/pwa/manifest.webmanifest'].includes(req.path)) {
+  if (['/app', '/app/1', '/web', '/mobile-app.js', '/mobile-app.css', '/favicon.svg', '/pwa/install.js', '/pwa/manifest.webmanifest'].includes(req.path)) {
     res.set('Cache-Control', 'no-cache, must-revalidate');
   }
   next();
@@ -33,7 +33,7 @@ app.get('/download/VietStream-v1.4-debug.apk', (req, res) => res.redirect(302, '
 app.get('/mobile-app.css', (req, res) => res.sendFile(path.join(web, 'mobile-app.css')));
 app.get('/mobile-app.js', (req, res) => res.sendFile(path.join(web, 'mobile-app.js')));
 app.get('/', (req, res) => res.redirect('/app'));
-app.get(['/app', '/app/1'], (req, res) => res.sendFile(path.join(web, 'mobile-app.html')));
+app.get(['/app', '/app/1', '/web'], (req, res) => res.sendFile(path.join(web, 'mobile-app.html')));
 app.use(routes);
 
 // bắt lỗi rẻ nhánh
@@ -43,6 +43,7 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(CONFIG.port, () => {
+  routes.startMovieIndex();
   console.log(`\n🎬 VietStream addon đang chạy.`);
   console.log(`   Manifest (dán vào Nuvio/Stremio): http://localhost:${CONFIG.port}/manifest.json`);
   console.log(`   Trang chủ: http://localhost:${CONFIG.port}/\n`);

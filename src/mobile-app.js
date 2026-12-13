@@ -1,6 +1,6 @@
 const app = document.getElementById('app-content');
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const api = async path => { const response = await fetch(path); if (!response.ok) throw Error(`API ${response.status}`); return response.json(); };
+const api = async (path, options) => { const response = await fetch(path, options); if (!response.ok) throw Error(`API ${response.status}`); return response.json(); };
 const getStreams = (movie, id, alternates = false) =>
   api(`/stream/${movie.type || 'movie'}/${encodeURIComponent(id)}.json?web=1${alternates ? '&alternates=1' : ''}`);
 
@@ -276,6 +276,7 @@ function releaseWakeLock() {
 function setView(view, push = true) {
   clearTimeout(state.carouselTimer);
   state.stopVoice?.();
+  if (view !== 'search') state.searchRequest?.abort();
   if (state.view === 'player') {
     state.stopSource?.();
     state.stopSource = null;
@@ -291,7 +292,8 @@ function setView(view, push = true) {
       lastDetail: state.lastDetail ? { ...state.lastDetail } : null,
       searchQuery: state.searchQuery,
       searchResults: [...state.searchResults],
-      searchResultQuery: state.searchResultQuery
+      searchResultQuery: state.searchResultQuery,
+      searchSuggestion: state.searchSuggestion
     });
   }
   state.view = view;
@@ -344,6 +346,7 @@ function goBack() {
     state.searchQuery = prev.searchQuery ?? state.searchQuery;
     state.searchResults = prev.searchResults || state.searchResults;
     state.searchResultQuery = prev.searchResultQuery;
+    state.searchSuggestion = prev.searchSuggestion;
     search(false);
   } else if (prev.view === 'new') {
     newest(false);
@@ -565,7 +568,7 @@ function search(push = true) {
       <h1 class="page-title">Tìm kiếm</h1>
       <div class="search-control">
         ${icon('search')}
-        <input type="search" class="search-input" id="search-box" aria-label="Tên phim" placeholder="Nhập tên phim…" autocomplete="off" value="${escapeHtml(prevQuery)}">
+        <input type="search" class="search-input" id="search-box" aria-label="Tên phim" placeholder="Nhập tên phim…" autocomplete="off" maxlength="160" value="${escapeHtml(prevQuery)}">
         <ui-pressable type="button" class="icon-button clear-search" data-action="search-clear" aria-label="Xóa tìm kiếm">${icon('clear')}</ui-pressable>
         <ui-pressable type="button" class="icon-button voice-button" data-action="voice-search" aria-label="Tìm phim bằng giọng nói" aria-pressed="false">${icon('mic')}</ui-pressable>
       </div>
@@ -577,20 +580,21 @@ function search(push = true) {
   const output = document.getElementById('search-results');
 
   if (state.searchResults.length && state.searchResultQuery === prevQuery.trim()) {
-    output.innerHTML = searchResults(state.searchResults);
+    output.innerHTML = searchResults(state.searchResults, state.searchSuggestion);
   }
   else if (prevQuery) runSearch(prevQuery);
 
   let timer;
   input.oninput = () => {
     state.stopVoice?.();
+    state.searchRequest?.abort();
     document.getElementById('voice-status').hidden = true;
     state.searchQuery = input.value;
     writeStored('vietstream-search', input.value);
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (input.isConnected) runSearch(input.value.trim());
-    }, 300);
+    }, 350);
   };
 }
 
@@ -625,7 +629,7 @@ function startVoiceSearch(button) {
     button.innerHTML = icon('mic');
     message(feedback);
     if (!text?.trim() || !input.isConnected) return;
-    input.value = text.trim();
+    input.value = text.trim().slice(0, 160);
     input.oninput();
   }
   function stop() {
@@ -672,51 +676,64 @@ function startVoiceSearch(button) {
   }
 }
 
-const searchResults = items => `<p class="search-count" role="status">${items.length} kết quả</p><div class="grid">${items.map(card).join('')}</div>`;
+const searchResults = (items, suggestion) => `
+  ${suggestion ? `<div class="search-suggestion"><span>Có thể bạn muốn tìm</span>
+    <ui-pressable class="suggestion-title" data-action="search-suggestion" data-query="${escapeHtml(suggestion)}">${escapeHtml(suggestion)}</ui-pressable>
+  </div>` : ''}
+  <p class="search-count" role="status">${items.length} kết quả</p><div class="grid">${items.map(card).join('')}</div>`;
 
 async function runSearch(query) {
   state.searchQuery = query;
   writeStored('vietstream-search', query);
   const output = document.getElementById('search-results');
   if (!output) return;
-  if (!query) {
+  state.searchRequest?.abort();
+  if (query.length < 2) {
     state.searchResults = [];
+    state.searchSuggestion = '';
+    state.searchResultQuery = '';
     output.innerHTML = '';
     return;
   }
   output.innerHTML = loading('Đang tìm phim…');
-  
-  const configs = [
-    ['movie', 'kkphim-phim-le'],
-    ['series', 'kkphim-phim-bo'],
-    ['movie', 'phim4k-phim-le'],
-    ['movie', 'nguonc-phim-le']
-  ];
-  
+  const request = new AbortController();
+  state.searchRequest = request;
+  const isCurrent = () => output.isConnected && !request.signal.aborted && document.getElementById('search-box')?.value.trim() === query;
   try {
-    const results = await Promise.all(configs.map(async ([type, id]) => {
-      try {
-        return (await api(`/catalog/${type}/${id}/search=${encodeURIComponent(query)}.json`)).metas || [];
-      } catch {
-        return [];
-      }
-    }));
-
-    if (!output.isConnected || document.getElementById('search-box')?.value.trim() !== query) return;
-    
-    const map = new Map();
-    results.flat().forEach(item => {
-      if (!map.has(item.id)) map.set(item.id, item);
-    });
-    const items = Array.from(map.values());
-
+    const { items, suggestion } = await api(`/api/search?q=${encodeURIComponent(query)}`, { signal: request.signal });
+    if (!isCurrent()) return;
     state.searchResultQuery = query;
     state.searchResults = items;
-    state.items.push(...items);
-    output.innerHTML = items.length ? searchResults(items) : '<div class="empty">Không tìm thấy phim phù hợp. Hãy thử tên khác.</div>';
+    state.searchSuggestion = suggestion;
+    state.items = items;
+    output.innerHTML = items.length ? searchResults(items, suggestion) : '<div class="empty">Không tìm thấy phim phù hợp. Hãy thử tên khác.</div>';
   } catch {
-    output.innerHTML = '<div class="empty">Lỗi kết nối khi tìm kiếm. Vui lòng thử lại.</div>';
+    if (isCurrent()) output.innerHTML = '<div class="empty">Lỗi kết nối khi tìm kiếm. Vui lòng thử lại.</div>';
+  } finally {
+    if (state.searchRequest === request) state.searchRequest = null;
   }
+}
+
+function movieFacts(movie, extra = {}) {
+  const list = (values, limit = 8) => (Array.isArray(values) ? values : [values])
+    .filter(value => typeof value === 'string' && value.trim() && !/^(?:đang cập nhật|cập nhật|unknown|n\/a|-|\?)$/i.test(value.trim()))
+    .slice(0, limit).map(escapeHtml).join(', ');
+  const date = extra.released;
+  const release = date
+    ? `<time datetime="${escapeHtml(date)}">${escapeHtml(date.split('-').reverse().join('/'))}</time>${extra.releaseSource === 'IMDb' ? '<span class="movie-fact-note">Theo IMDb</span>' : ''}`
+    : (/^\d{4}$/.test(movie.year) ? escapeHtml(movie.year) : '');
+  const facts = [
+    [extra.seriesPremiere ? 'Khởi chiếu loạt phim' : date ? 'Ngày phát hành' : 'Năm phát hành', release],
+    ['Tên gốc', movie.originalName !== movie.name ? list(movie.originalName) : ''],
+    ['Tên khác', list(movie.alternateNames, 3)],
+    ['Đạo diễn', list(extra.director ?? movie.director)],
+    ['Biên kịch / Tác giả', list(extra.writer ?? movie.writer)],
+    ['Diễn viên', list(extra.cast ?? movie.cast)],
+    ['Thể loại', list(extra.genres ?? movie.genres)],
+    ['Quốc gia', list(extra.country ?? movie.country)],
+    ['IMDb', extra.imdbRating && /^tt\d+$/.test(extra.imdbId) ? `<a href="https://www.imdb.com/title/${extra.imdbId}/" target="_blank" rel="noopener noreferrer">${escapeHtml(extra.imdbRating)}/10</a>` : '']
+  ].filter(([, value]) => value);
+  return facts.length ? `<h2>Thông tin phim</h2><dl>${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>` : '';
 }
 
 async function detail(type, id, push = true) {
@@ -755,10 +772,15 @@ async function detail(type, id, push = true) {
           <p class="description" id="synopsis-text" hidden>${escapeHtml(m.description)}</p>
         </section>` : ''}
         ${showEpisodes ? '<section id="episode-browser"></section>' : ''}
+        <section class="movie-facts" id="movie-facts">${movieFacts(m)}</section>
       </div>
     `;
     if (showEpisodes) renderEpisodes();
     prepareAudioPicker(m);
+    api(`/api/movie-info/${m.type}/${encodeURIComponent(m.id)}`).then(info => {
+      const facts = document.getElementById('movie-facts');
+      if (request === state.viewRequest && facts) facts.innerHTML = movieFacts(m, info);
+    }).catch(() => {});
   } catch (e) {
     if (request === state.viewRequest) error(e);
   }
@@ -937,13 +959,18 @@ function loadHls() {
 function loadVideoSource(video, preferred, statusEl) {
   state.stopSource?.();
   const mode = audioMode(preferred);
-  const links = new Set([preferred.url]);
-  const alternatives = state.streams.filter(source => {
-    if (!source.url || links.has(source.url) || audioMode(source) !== mode) return false;
+  const links = new Set();
+  function attemptsFor(source) {
+    if (!source.url || links.has(source.url) || audioMode(source) !== mode) return [];
+    const attempts = [];
+    if (source.cdnUrl && !links.has(source.cdnUrl)) {
+      attempts.push({ ...source, url: source.cdnUrl, viaCdn: true });
+      links.add(source.cdnUrl);
+    }
     links.add(source.url);
-    return true;
-  });
-  const sources = [preferred, ...alternatives];
+    return [...attempts, source];
+  }
+  const sources = [preferred, ...state.streams].flatMap(attemptsFor);
   const sourceLabel = document.getElementById('player-source');
   const startButton = document.getElementById('player-start');
   const retryButton = document.getElementById('player-retry');
@@ -980,9 +1007,9 @@ function loadVideoSource(video, preferred, statusEl) {
         const backups = streams.filter(source => audioMode(source) === mode);
         embed ||= findEmbed(backups);
         for (const source of backups) {
-          if (!source.url || links.has(source.url)) continue;
-          links.add(source.url);
-          sources.push(source);
+          const attempts = attemptsFor(source);
+          if (!attempts.length) continue;
+          sources.push(...attempts);
           state.streams.push(source);
         }
         if (index < sources.length) return attempt(sources[index]);
@@ -1020,7 +1047,7 @@ function loadVideoSource(video, preferred, statusEl) {
     }
 
     function watchForTimeout() {
-      timeout ||= setTimeout(fail, 18000);
+      timeout ||= setTimeout(fail, source.viaCdn ? 5500 : 18000);
     }
 
     function clearWatchdog() {
@@ -1115,7 +1142,7 @@ function loadVideoSource(video, preferred, statusEl) {
     }).catch(() => { if (isCurrent()) nativePlayback(); });
   }
 
-  attempt(preferred);
+  attempt(sources[0]);
 }
 
 async function advanceNextEpisode(next, video, wrap, panel, retry) {
@@ -1284,9 +1311,9 @@ document.addEventListener('click', event => {
     const rail = document.getElementById(id)?.querySelector('.rail');
     if (rail) rail.scrollBy({ left: Number(index) * rail.clientWidth, behavior: 'auto' });
   }
-  else if (action === 'search-clear') {
+  else if (action === 'search-clear' || action === 'search-suggestion') {
     const input = document.getElementById('search-box');
-    input.value = '';
+    input.value = (button.dataset.query || '').slice(0, 160);
     input.oninput();
     input.focus();
   }
@@ -1329,4 +1356,8 @@ document.querySelector('.brand').onclick = e => {
 };
 
 updateLibraryTab();
-home(false);
+const initialQuery = window.location?.search && new URLSearchParams(window.location.search).get('q');
+if (initialQuery?.trim()) {
+  state.searchQuery = initialQuery.trim().slice(0, 160);
+  search(false);
+} else home(false);

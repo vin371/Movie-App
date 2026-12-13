@@ -4,6 +4,10 @@
 
 Mở [CPMV Play](https://movie-app-vietstream.onrender.com/app) để xem trực tiếp. Trên Android, mở bằng Chrome rồi chọn **Cài app**. Trên iPhone, mở bằng Safari rồi chọn **Chia sẻ → Thêm vào Màn hình chính**. PWA đã cài nhận giao diện web mới khi mở lại có mạng.
 
+[CPMV Play trên web](https://movie-app-vietstream.onrender.com/web) dùng cùng danh mục, tủ phim và bộ tìm kiếm với `/app` trên cùng trình duyệt. Có thể mở thẳng một truy vấn bằng `/web?q=Conan`. Bộ tìm kiếm lập chỉ mục tên Việt, tên gốc và tên khác, hỗ trợ gõ thiếu từ hoặc bỏ dấu, dùng n-gram và khoảng cách chỉnh sửa để nhận ra lỗi chính tả, rồi xếp hạng bằng BM25. Máy chủ bổ sung phim từ danh mục theo từng đợt và tra thêm ở các nguồn khi cần. Ngày phát hành trên trang phim lấy từ nguồn phim hoặc dữ liệu IMDb qua Cinemeta. Nếu thiếu ngày đầy đủ, giao diện hiện năm khi có.
+
+Nguồn phim mặc định phân phối video và ảnh qua hạ tầng của từng nguồn. Với kho video công khai do bạn quản lý, đặt `VIDEO_CDN_SOURCE_ORIGIN` và `VIDEO_CDN_ORIGIN` để web thử CDN trước, sau đó quay về URL gốc cùng phiên bản khi lỗi. CDN cần chuyển tiếp đúng đường dẫn, hỗ trợ CORS và byte-range. Dịch vụ Render hiện chạy gói miễn phí.
+
 Tab **Tìm kiếm** có nút mic trên trình duyệt hỗ trợ nhận dạng giọng nói. APK Android từ 2.0 dùng trình nhận dạng giọng nói của thiết bị. Logo và biểu tượng PWA được tạo khi build web. Tên và biểu tượng của APK trên màn hình chính cập nhật khi cài bản Android mới.
 
 [Tải APK CPMV Play 2.0](https://github.com/vin371/Movie-App/releases/download/v2.0/CPMV-Play-2.0.apk). Bản này cài song song với VietStream cũ. Trong app cũ, mở **Thêm → Sao lưu dữ liệu → Sao chép dữ liệu**. Trong CPMV Play, mở cùng mục, dán mã và chọn **Khôi phục** để chuyển tủ phim và lịch sử xem.

@@ -18,7 +18,7 @@ function fixture() {
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value),
       removeItem: key => storage.delete(key) }
   });
-  vm.runInContext(fs.readFileSync('src/mobile-app.js', 'utf8').replace(/home\(false\);\s*$/, ''), context);
+  vm.runInContext(fs.readFileSync('src/mobile-app.js', 'utf8').split('const initialQuery =')[0], context);
   return { context, elements, run: code => vm.runInContext(code, context) };
 }
 
@@ -333,6 +333,30 @@ test('uses HLS.js when Chromium reports tentative native HLS support', async () 
     await Promise.resolve();
     assert.equal(loaded, 'https://example.test/film.m3u8');
     assert.equal(f.context.video.src, undefined);
+  } finally {
+    f.run('state.stopSource()');
+  }
+});
+
+test('a failing video CDN falls back to the original URL for the selected audio version', () => {
+  const f = fixture();
+  const handlers = new Map();
+  const media = {
+    isConnected: true,
+    addEventListener: (event, handler) => handlers.set(event, handler),
+    removeEventListener: event => handlers.delete(event),
+    pause() {}, removeAttribute() {}, load() {}
+  };
+  f.context.video = media;
+  f.run(`state.view = 'player';
+    const direct = {name:'Vietsub', url:'https://media.test/film.mp4', cdnUrl:'https://cdn.test/film.mp4'};
+    state.streams = [{name:'Lồng tiếng',url:'https://media.test/dub.mp4'}, direct];
+    loadVideoSource(video, direct, document.getElementById('player-status'));`);
+  try {
+    assert.equal(media.src, 'https://cdn.test/film.mp4');
+    media.error = true;
+    handlers.get('error')();
+    assert.equal(media.src, 'https://media.test/film.mp4');
   } finally {
     f.run('state.stopSource()');
   }

@@ -8,6 +8,9 @@ const cinemeta = require('./cinemeta');
 const { cached, getJson, normTitle } = require('./utils');
 const { router: hlsRouter, getBaseUrl, b64e } = require('./hls-proxy');
 const { buildManifest, enabledProviders } = require('./manifest');
+const { createMovieSearch } = require('./movie-search');
+const { loadMovieInfo } = require('./movie-info');
+const { cdnVideoUrl } = require('./media-cdn');
 
 // ---------- Khởi tạo provider ----------
 const CTORS = {
@@ -31,6 +34,8 @@ for (const cfg of enabledProviders()) {
 
 const router = express.Router();
 router.use(hlsRouter);
+const movieSearch = createMovieSearch(providers);
+router.startMovieIndex = movieSearch.start;
 
 // ---------- Helpers ----------
 
@@ -215,9 +220,40 @@ router.get('/stream/:type/:id.json', async (req, res) => {
   }
   streams = dedupe(streams.map((s) => wrapProxy(s, base)));
   if (req.query.web === '1') {
-    streams = streams.map(source => source._fallbackUrl ? { ...source, fallbackUrl: source._fallbackUrl } : source);
+    streams = streams.map(source => ({
+      ...source,
+      fallbackUrl: source._fallbackUrl,
+      cdnUrl: cdnVideoUrl(source.url, process.env.VIDEO_CDN_SOURCE_ORIGIN, process.env.VIDEO_CDN_ORIGIN)
+    }));
   }
   res.json({ streams, cacheMaxAge: 600 });
+});
+
+router.get('/api/search', async (req, res, next) => {
+  const query = req.query.q;
+  res.set('Cache-Control', 'no-store');
+  if (typeof query !== 'string' || query.length > 160) return res.status(400).json({ error: 'Invalid query' });
+  try {
+    res.json(await movieSearch.search(query.trim()));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/api/movie-info/:type/:id', async (req, res, next) => {
+  const type = req.params.type === 'series' ? 'series' : 'movie';
+  const parsed = parseId(req.params.id);
+  if (!parsed) return res.sendStatus(404);
+  try {
+    const local = parsed.provider
+      ? await cached(`meta:${parsed.provider.id}:${parsed.slug}`, 30 * 60 * 1000, () => parsed.provider.detail(parsed.slug))
+      : { type };
+    if (!local) return res.sendStatus(404);
+    res.set('Cache-Control', 'public, max-age=300');
+    res.json(await loadMovieInfo(local, parsed.imdbId));
+  } catch (error) {
+    next(error);
+  }
 });
 
 // /catalog/movie/kkphim-phim-le.json và /catalog/movie/kkphim-phim-le/genre=X&skip=20.json

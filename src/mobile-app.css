@@ -246,6 +246,21 @@ button .icon { width: 18px; height: 18px; }
 .synopsis-toggle { width: 100%; padding: 0; border: 0; background: transparent; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; cursor: pointer; list-style: none; font-size: 14px; font-weight: 700; }
 .synopsis-toggle[aria-expanded="true"] .icon { transform: rotate(180deg); }
 .synopsis .description { margin: 0 0 16px; }
+.movie-facts:empty { display: none; }
+.movie-facts {
+  margin-top: 16px;
+  padding: clamp(16px, 3vw, 26px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.movie-facts h2 { margin: 0 0 6px; font-size: 18px; }
+.movie-facts dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 0 22px; margin: 0; }
+.movie-facts dl > div { min-width: 0; border-bottom: 1px solid var(--line); padding: 12px 0; }
+.movie-facts dt { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.movie-facts dd { margin: 0; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.movie-fact-note { margin-left: 8px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.movie-facts a { color: var(--accent); text-decoration: underline; }
 
 .search-control {
   display: flex;
@@ -265,6 +280,8 @@ button .icon { width: 18px; height: 18px; }
 .search-input::-webkit-search-cancel-button { display: none; }
 .search-input:placeholder-shown + .clear-search { display: none; }
 .search-count { margin: 0 0 15px; color: var(--muted); font-size: 13px; }
+.search-suggestion { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin: -10px 0 14px; color: var(--muted); font-size: 13px; }
+.suggestion-title { cursor: pointer; min-height: 44px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--accent); font: inherit; font-weight: 700; text-align: left; }
 
 .audio-choice, .episode-panel, .source-list, .notice { max-width: 880px; }
 .audio-choice, .episode-panel {

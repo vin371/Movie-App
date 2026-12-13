@@ -25,6 +25,7 @@ class TophimProvider extends BaseProvider {
       id: `${this.prefix}${it.slug}`,
       type: it.type === 'series' ? 'series' : 'movie',
       name: it.name || it.originalName,
+      originalName: it.originalName,
       poster: it.poster,
       posterShape: 'poster',
       background: it.poster,

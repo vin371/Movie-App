@@ -1,4 +1,4 @@
-const CACHE = 'vietstream-shell-v7';
+const CACHE = 'vietstream-shell-v8';
 const SHELL = ['/app', '/mobile-app.css', '/mobile-app.js', '/pwa/install.js', '/favicon.svg'];
 
 self.addEventListener('install', event => {
@@ -20,7 +20,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
-  const path = url.pathname === '/app/1' ? '/app' : url.pathname;
+  const path = ['/app/1', '/web'].includes(url.pathname) ? '/app' : url.pathname;
   // Keep API responses and streams outside the offline cache.
   if (!SHELL.includes(path)) return;
 

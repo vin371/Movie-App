@@ -35,7 +35,7 @@ jobs:
           node --check public/sw.js
           node --check public/pwa/install.js
 
-      - name: Test episode navigation and autoplay
+      - name: Test playback, search and metadata
         run: node --test tests/*.test.js
 
       - name: Verify web, addon and installation endpoints
@@ -48,7 +48,7 @@ jobs:
           ! grep -Eq '</?ui-(button|pressable)' /tmp/vietstream-app.html
           grep -q 'data-ui="button"' dist/web/mobile-app.js
           ! grep -Eq '</?ui-(button|pressable)' dist/web/mobile-app.js
-          for path in /manifest.json /mobile-app.css /mobile-app.js /sw.js /favicon.svg /pwa/install.js /pwa/manifest.webmanifest /pwa/cpmv-180.png /pwa/cpmv-192.png /pwa/cpmv-512.png /pwa/cpmv-maskable-512.png; do
+          for path in /web /api/search?q=x /manifest.json /mobile-app.css /mobile-app.js /sw.js /favicon.svg /pwa/install.js /pwa/manifest.webmanifest /pwa/cpmv-180.png /pwa/cpmv-192.png /pwa/cpmv-512.png /pwa/cpmv-maskable-512.png; do
             curl --fail --silent --show-error "http://localhost:7001$path" -o /dev/null
           done
           curl --fail --silent --show-error --head http://localhost:7001/mobile-app.js | grep -i '^cache-control: .*no-cache'

@@ -151,15 +151,22 @@ class BaseProvider {
       id: `${this.prefix}${d.slug}`,
       type: d.type === 'series' ? 'series' : 'movie',
       name: d.name || d.originalName,
+      originalName: d.originalName,
+      alternateNames: d.alternateNames,
+      year: d.year,
+      season: d.season,
       poster: d.poster,
       posterShape: 'poster',
       background: d.background || d.poster,
       description: d.description || '',
       releaseInfo: [d.quality, d.lang, d.year].filter(Boolean).join(' · ') || (d.year ? String(d.year) : undefined),
       genres: d.genres || undefined,
+      country: d.country,
       runtime: d.time || undefined,
       cast: d.cast || undefined,
-      director: d.director || undefined
+      director: d.director || undefined,
+      writer: d.writer,
+      released: d.released
     };
     if (meta.type === 'series' && withVideos && Array.isArray(d.videos)) {
       meta.videos = d.videos;
