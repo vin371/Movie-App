@@ -9,38 +9,32 @@ function Brand() {
 }
 
 const categories = [
-  ['home', 'home', 'Khám phá'], ['new', 'new', 'Phim mới'],
-  ['series', 'series', 'Phim bộ'], ['cinema', 'ticket', 'Chiếu rạp']
+  ['home', 'Khám phá'], ['new', 'Phim mới'], ['series', 'Phim bộ'], ['cinema', 'Chiếu rạp']
 ];
 
-function DesktopSidebar() {
-  return <aside className="sidebar">
-    <Brand />
-    <nav className="desktop-nav" aria-label="Điều hướng chính">
-      <div className="nav-group">
-        {categories.map(([view, icon, label]) => <Pressable key={view} data-view={view}><Icon name={icon} /><span>{label}</span></Pressable>)}
-      </div>
-      <div className="nav-group personal-nav">
-        <Pressable data-view="library"><Icon name="bookmark" /><span>Tủ phim</span><span className="sidebar-count" data-library-count aria-hidden="true" hidden /></Pressable>
-        <Pressable data-view="watched"><Icon name="history" /><span>Đã xem</span></Pressable>
-      </div>
-    </nav>
-    <Pressable className="sidebar-backup" data-action="transfer" aria-haspopup="dialog"><Icon name="backup" />Sao lưu dữ liệu</Pressable>
-  </aside>;
+function CategoryNav() {
+  return <nav className="desktop-nav" aria-label="Danh mục phim">
+    {categories.map(([view, label]) => <Pressable key={view} data-view={view}>{label}</Pressable>)}
+  </nav>;
 }
 
 export function Shell() {
   return <>
-  <DesktopSidebar />
   <header className="topbar">
     <div className="topbar-inner">
       <Brand />
-      <form className="desktop-search" id="site-search" action="/web" role="search">
-        <Icon name="search" />
-        <input type="search" name="q" aria-label="Tìm tên phim" placeholder="Tìm tên phim…" autoComplete="off" maxLength={160} />
-        <Pressable type="submit" className="search-submit">Tìm kiếm</Pressable>
-      </form>
+      <CategoryNav />
       <div className="header-actions">
+        <form className="desktop-search" id="site-search" action="/web" role="search">
+          <Pressable type="submit" className="search-submit" aria-label="Tìm phim"><Icon name="search" /></Pressable>
+          <input type="search" name="q" aria-label="Tìm tên phim" placeholder="Tìm phim…" autoComplete="off" maxLength={160} />
+        </form>
+        <nav className="account-nav" aria-label="Cá nhân">
+          <Pressable className="icon-button" data-view="library" aria-label="Tủ phim" title="Tủ phim">
+            <Icon name="bookmark" /><span className="utility-label">Tủ phim</span><span className="library-count" data-library-count aria-hidden="true" hidden />
+          </Pressable>
+          <Pressable className="icon-button" data-view="watched" aria-label="Đã xem" title="Đã xem"><Icon name="history" /></Pressable>
+        </nav>
         <Pressable className="icon-button install-button" id="install-app" type="button" aria-label="Cài CPMV Play" title="Cài CPMV Play" hidden>
           <Icon name="install" /><span>Cài app</span>
         </Pressable>
@@ -51,7 +45,7 @@ export function Shell() {
   <nav className="bottom-nav" aria-label="Điều hướng chính">
     <Pressable data-view="home"><span className="tab-icon"><Icon name="home" /></span>Khám phá</Pressable>
     <Pressable data-view="new"><span className="tab-icon"><Icon name="new" /></span>Phim mới</Pressable>
-    <Pressable className="nav-search" data-view="search"><span className="tab-icon"><Icon name="search" /></span>Tìm kiếm</Pressable>
+    <Pressable data-view="search"><span className="tab-icon"><Icon name="search" /></span>Tìm kiếm</Pressable>
     <Pressable data-view="library"><span className="tab-icon"><Icon name="bookmark" /><span className="library-count" data-library-count aria-hidden="true" hidden /></span>Tủ phim</Pressable>
     <Pressable data-action="more" aria-haspopup="dialog"><span className="tab-icon"><Icon name="more" /></span>Thêm</Pressable>
   </nav>
@@ -65,20 +59,6 @@ export function Shell() {
       <Pressable className="row-button" data-view="cinema"><Icon name="ticket" />Chiếu rạp</Pressable>
       <Pressable className="row-button" data-view="watched"><Icon name="history" />Đã xem</Pressable>
     </nav>
-    <Pressable className="row-button data-entry" data-action="transfer"><Icon name="backup" />Sao lưu dữ liệu</Pressable>
-  </dialog>
-  <dialog className="more-dialog data-dialog" id="data-dialog" aria-labelledby="data-title">
-    <div className="more-heading">
-      <h2 id="data-title">Sao lưu dữ liệu</h2>
-      <Pressable className="icon-button" type="button" data-action="close-data" aria-label="Đóng"><Icon name="clear" /></Pressable>
-    </div>
-    <p>Sao chép dữ liệu ở app cũ. Mở mục này trong app mới, dán mã rồi chọn Khôi phục.</p>
-    <textarea id="backup-code" rows="5" aria-label="Mã sao lưu" placeholder="Mã sao lưu" autoComplete="off" spellCheck="false"></textarea>
-    <div className="actions">
-      <Button className="secondary" type="button" data-action="copy-data">Sao chép dữ liệu</Button>
-      <Button className="primary" type="button" data-action="restore-data">Khôi phục</Button>
-    </div>
-    <p id="backup-status" role="status" hidden></p>
   </dialog>
   <aside className="install-tip" id="install-tip" aria-labelledby="install-title" hidden>
     <strong id="install-title">Cài CPMV Play</strong>

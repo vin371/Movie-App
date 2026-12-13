@@ -62,7 +62,7 @@ test('home renders the first featured film together with the cinema rail', async
   await f.run('home(false)');
   const html = f.elements.get('app-content').innerHTML;
   assert.match(html, /class="hero"[^]*<h1>Phim nổi bật đầu tiên<\/h1>/);
-  assert.match(html, /class="cinema-picks"[^]*Phim chiếu rạp/);
+  assert.match(html, /class="cinema-shelf"[^]*Phim chiếu rạp/);
 });
 
 test('voice search requests Vietnamese speech and submits the transcript as a movie query', () => {
@@ -133,19 +133,22 @@ test('Android voice control sends a cancel message to the native recognizer', ()
   assert.equal(f.run('state.stopVoice'), null);
 });
 
-test('migrates watched and saved films to a separate install without replacing newer progress', () => {
-  const old = fixture();
-  old.run(`writeStored('vietstream-library', [{id:'a',name:'Phim A',type:'series'}]);
-    writeStored('vietstream-progress', {a:{id:'a:1:3',updated:12}, b:{id:'b',updated:25}});`);
-  const next = fixture();
-  next.run(`writeStored('vietstream-library', [{id:'b',name:'Phim B',type:'movie'}]);
-    writeStored('vietstream-progress', {b:{id:'b:1:2',updated:30}});`);
-  next.context.code = old.run('createBackup()');
-  assert.equal(next.run('restoreBackup(code).movies'), 2);
-  assert.equal(next.run("readStored('vietstream-progress',{}).a.id"), 'a:1:3');
-  assert.equal(next.run("readStored('vietstream-progress',{}).b.id"), 'b:1:2');
-  assert.throws(() => next.run("restoreBackup('{invalid}')"), /không hợp lệ/);
-  assert.equal(next.run('saved().length'), 2);
+test('the shared shell puts categories in the header and offers no data transfer controls', () => {
+  const html = UI.renderShell();
+  assert.match(html, /<header[^>]*>[^]*class="desktop-nav"[^]*<\/header>/);
+  assert.match(html, /data-view="library"/);
+  assert.match(html, /data-view="watched"/);
+  assert.doesNotMatch(html, /sidebar|data-dialog|copy-data|restore-data|Sao lưu dữ liệu/);
+});
+
+test('saving a film updates the existing library key and keeps watching progress', () => {
+  const f = fixture();
+  f.run(`writeStored('vietstream-library', [{id:'a',name:'Phim A',type:'series'}]);
+    writeStored('vietstream-progress', {a:{id:'a:1:3',updated:12}});
+    state.current = {id:'b',name:'Phim B',type:'movie'};
+    toggleLibrary('b');`);
+  assert.equal(f.run("saved().map(movie => movie.id).join(',')"), 'a,b');
+  assert.equal(f.run("readStored('vietstream-progress',{}).a.id"), 'a:1:3');
 });
 
 test('watched history works with existing episode records and displays newly played films', async () => {

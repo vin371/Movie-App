@@ -146,85 +146,6 @@ function updateLibraryTab(items = saved()) {
   });
 }
 
-function backupMovie(movie) {
-  if (typeof movie?.id !== 'string' || !movie.id || movie.id.length > 300 ||
-      typeof movie.name !== 'string' || !movie.name.trim()) return null;
-  const image = value => typeof value === 'string' && /^https?:\/\//i.test(value) ? value.slice(0, 2048) : undefined;
-  return {
-    id: movie.id, name: movie.name.slice(0, 500), type: movie.type === 'series' ? 'series' : 'movie',
-    poster: image(movie.poster), background: image(movie.background),
-    releaseInfo: typeof movie.releaseInfo === 'string' ? movie.releaseInfo.slice(0, 500) : undefined,
-    year: typeof movie.year === 'number' ? movie.year : undefined
-  };
-}
-
-function backupEpisode(progress) {
-  if (typeof progress?.id !== 'string' || !progress.id || progress.id.length > 400) return null;
-  return {
-    id: progress.id, updated: Number.isFinite(progress.updated) ? progress.updated : 0,
-    movie: backupMovie(progress.movie) || undefined
-  };
-}
-
-function createBackup() {
-  return JSON.stringify({
-    format: 'cpmv-play-data-v1',
-    library: saved().map(backupMovie).filter(Boolean),
-    progress: Object.entries(readStored('vietstream-progress', {})).map(([id, item]) => [id, backupEpisode(item)])
-  });
-}
-
-function restoreBackup(text) {
-  if (text.length > 2000000) throw Error('Mã sao lưu quá dài.');
-  let backup;
-  try { backup = JSON.parse(text); } catch { throw Error('Mã sao lưu không hợp lệ.'); }
-  if (backup?.format !== 'cpmv-play-data-v1' || !Array.isArray(backup.library) || !Array.isArray(backup.progress)) {
-    throw Error('Mã sao lưu không hợp lệ.');
-  }
-  const movies = new Map(saved().map(movie => [movie.id, movie]));
-  for (const raw of backup.library) {
-    const movie = backupMovie(raw);
-    if (movie && !movies.has(movie.id)) movies.set(movie.id, movie);
-  }
-  const progress = new Map(Object.entries(readStored('vietstream-progress', {})));
-  for (const entry of backup.progress) {
-    if (!Array.isArray(entry)) continue;
-    const [id, raw] = entry;
-    const item = backupEpisode(raw);
-    if (typeof id !== 'string' || !id || id.length > 300 || !item || item.movie && item.movie.id !== id) continue;
-    if (!progress.has(id) || item.updated > (progress.get(id)?.updated || 0)) progress.set(id, item);
-  }
-  const library = [...movies.values()];
-  const history = [...progress].sort((a,b) => (b[1]?.updated || 0) - (a[1]?.updated || 0)).slice(0, 200);
-  const libraryKey = 'vietstream-library';
-  const oldLibrary = localStorage.getItem(libraryKey);
-  try {
-    localStorage.setItem(libraryKey, JSON.stringify(library));
-    localStorage.setItem('vietstream-progress', JSON.stringify(Object.fromEntries(history)));
-  } catch {
-    if (oldLibrary === null) localStorage.removeItem(libraryKey);
-    else localStorage.setItem(libraryKey, oldLibrary);
-    throw Error('Thiết bị không lưu được dữ liệu. Mã sao lưu vẫn có thể dùng lại.');
-  }
-  updateLibraryTab(library);
-  return { movies: library.length, watched: history.length };
-}
-
-async function copyBackup() {
-  const code = document.getElementById('backup-code');
-  const status = document.getElementById('backup-status');
-  code.value = createBackup();
-  status.hidden = false;
-  try {
-    await navigator.clipboard.writeText(code.value);
-    status.textContent = 'Đã sao chép dữ liệu.';
-  } catch {
-    code.focus();
-    code.select();
-    status.textContent = 'Hãy sao chép mã đang được chọn.';
-  }
-}
-
 const status = message => renderPage(UI.Loading, { message });
 const error = (e) => renderPage(UI.PageError, { message: e.message });
 
@@ -345,11 +266,6 @@ function goBack() {
 }
 
 window.handleAndroidBack = function() {
-  const transfer = document.getElementById('data-dialog');
-  if (transfer?.open) {
-    transfer.close();
-    return true;
-  }
   const more = document.getElementById('more-dialog');
   if (more?.open) {
     more.close();
@@ -1043,11 +959,6 @@ function toggleLibrary(id) {
 
 document.addEventListener('click', event => {
   const more = document.getElementById('more-dialog');
-  const data = document.getElementById('data-dialog');
-  if (event.target === data) {
-    data.close();
-    return;
-  }
   if (event.target === more) {
     more.close();
     return;
@@ -1064,25 +975,6 @@ document.addEventListener('click', event => {
   if (action === 'detail') detail(type, id);
   else if (action === 'more') more.showModal();
   else if (action === 'close-more') more.close();
-  else if (action === 'transfer') {
-    if (more.open) more.close();
-    document.getElementById('backup-status').hidden = true;
-    data.showModal();
-  }
-  else if (action === 'close-data') data.close();
-  else if (action === 'copy-data') copyBackup();
-  else if (action === 'restore-data') {
-    const status = document.getElementById('backup-status');
-    status.hidden = false;
-    try {
-      const counts = restoreBackup(document.getElementById('backup-code').value);
-      status.textContent = `Đã khôi phục. Tủ phim có ${counts.movies} phim, lịch sử có ${counts.watched} mục.`;
-      if (state.view === 'library') library(false);
-      else if (state.view === 'watched') watched(false);
-    } catch (error) {
-      status.textContent = error.message;
-    }
-  }
   else if (action === 'voice-search') startVoiceSearch(button);
   else if (action === 'audio-pick') selectAudio(button.dataset.mode);
   else if (action === 'rail') {

@@ -48,10 +48,10 @@ function Poster({ src, className = 'poster', lazy = false }) {
     : <div className={className} />;
 }
 
-function MovieCard({ item }) {
+function MovieCard({ item, eager }) {
   return <Pressable className="card" data-action="detail" data-id={item.id} data-type={item.type || 'movie'}>
     <div className="poster-frame">
-      <Poster src={item.poster || item.background} lazy />
+      <Poster src={item.poster || item.background} lazy={!eager} />
       <span className="card-play"><Icon name="play" /></span>
     </div>
     <div className="card-body">
@@ -61,20 +61,24 @@ function MovieCard({ item }) {
   </Pressable>;
 }
 
-function MovieGrid({ items, className = 'grid' }) {
-  return <div className={className}>{items.map(item => <MovieCard key={item.id} item={item} />)}</div>;
+function MovieGrid({ items, className = 'grid', eagerCount = 0 }) {
+  return <div className={className}>{items.map((item, index) => <MovieCard key={item.id} item={item} eager={index < eagerCount} />)}</div>;
 }
 
-function MovieRail({ id, title, items }) {
+function BrowseAll({ view, label }) {
+  return <Pressable className="browse-link" data-view={view} aria-label={label}>Xem tất cả <Icon name="next" /></Pressable>;
+}
+
+function MovieRail({ id, title, items, view, eagerCount }) {
   if (!items.length) return null;
-  return <section id={id} aria-label={title}>
+  return <section id={id} className="movie-shelf" aria-label={title}>
     <div className="section-head"><h2>{title}</h2>
-      {items.length > 6 && <div className="section-controls">
+      {view ? <BrowseAll view={view} label={`Xem tất cả ${title.toLowerCase()}`} /> : items.length > 6 && <div className="section-controls">
         <Pressable className="icon-button" data-action="rail" data-id={id} data-index="-1" aria-label="Phim trước"><Icon name="prev" /></Pressable>
         <Pressable className="icon-button" data-action="rail" data-id={id} data-index="1" aria-label="Phim tiếp theo"><Icon name="next" /></Pressable>
       </div>}
     </div>
-    <MovieGrid items={items} className="rail" />
+    <MovieGrid items={items} className="rail" eagerCount={eagerCount} />
   </section>;
 }
 
@@ -105,49 +109,54 @@ function FeaturedFilms({ films }) {
 
   return <section id="featured" aria-label="Phim nổi bật">
     <div className="featured-slide" ref={slide} onTouchStart={event => { touch.current = event.changedTouches[0]; }} onTouchEnd={swipe} onTouchCancel={() => { touch.current = null; }}>
-      <Hero key={films[index].id} movie={films[index]} />
+      <Hero key={films[index].id} movie={films[index]} position={index} total={films.length} />
     </div>
   </section>;
 }
 
-function CinemaPicks({ items }) {
-  return <section className="cinema-picks" aria-labelledby="cinema-picks-title">
-    <div className="picks-heading"><Icon name="ticket" /><h2 id="cinema-picks-title">Chiếu rạp</h2></div>
-    <div className="picks-list">{items.slice(0, 3).map(item => <Pressable key={item.id} className="pick-film" data-action="detail" data-id={item.id} data-type={item.type || 'movie'}>
-      <Poster src={item.poster || item.background} className="pick-poster" />
-      <span className="pick-copy"><strong>{item.name}</strong><small>{item.releaseInfo || item.year}</small></span>
-      <Icon name="next" />
+function CinemaShelf({ items }) {
+  if (!items.length) return null;
+  return <section className="cinema-shelf" aria-labelledby="cinema-title">
+    <div className="section-head"><h2 id="cinema-title">Phim chiếu rạp</h2><BrowseAll view="cinema" label="Xem tất cả phim chiếu rạp" /></div>
+    <div className="cinema-grid">{items.slice(0, 3).map(item => <Pressable key={item.id} className="cinema-card" data-action="detail" data-id={item.id} data-type={item.type || 'movie'}>
+      <Poster src={item.background || item.poster} className="cinema-art" lazy />
+      <span className="cinema-meta"><strong>{item.name}</strong><small>{item.releaseInfo || item.year}</small></span>
+      <span className="cinema-play"><Icon name="play" /></span>
     </Pressable>)}</div>
-    <Pressable className="picks-more" data-view="cinema">Xem phim chiếu rạp <Icon name="next" /></Pressable>
   </section>;
 }
 
 export function Home({ films, featured, movies, shows, cinema }) {
   return <>
-    <div className={`home-highlight${cinema.length ? ' with-picks' : ''}`}>
-      <FeaturedFilms films={films} />
-      {cinema.length > 0 && <CinemaPicks items={cinema} />}
+    <FeaturedFilms films={films} />
+    <div className="home-content">
+      <MovieRail id="latest" title="Phim mới cập nhật" items={featured} view="new" eagerCount={6} />
+      <CinemaShelf items={cinema} />
+      <MovieRail id="movies" title="Phim lẻ" items={movies} />
+      <MovieRail id="shows" title="Phim bộ" items={shows.slice(0, 12)} view="series" />
     </div>
-    <MovieRail id="latest" title="Phim mới cập nhật" items={featured} />
-    <MovieRail id="movies" title="Phim lẻ" items={movies} />
-    <MovieRail id="shows" title="Phim bộ" items={shows.slice(0, 12)} />
   </>;
 }
 
-function Hero({ movie }) {
+function Hero({ movie, position, total }) {
   const artwork = movie.background || movie.poster;
   return <div className="hero">
     {artwork && <img className="hero-image" src={artwork} alt="" fetchpriority="high" />}
-    <div className="hero-content">
-      <div className="eyebrow">Phim nổi bật</div><h1>{movie.name}</h1>
-      <div className="meta-line">
-        <span className="meta-tag">{movie.type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</span>
-        <span>{movie.releaseInfo || movie.year}</span>
-      </div>
-      {movie.description && <p className="hero-copy">{movie.description}</p>}
-      <div className="actions">
-        <Button className="primary" data-action="detail" data-id={movie.id} data-type={movie.type || 'movie'}><Icon name="play" />Xem phim</Button>
-        <LibraryButton movie={movie} />
+    <div className="hero-inner">
+      <div className="hero-content">
+        <div className="eyebrow hero-kicker">Phim nổi bật</div><h1>{movie.name}</h1>
+        <div className="meta-line">
+          <span className="meta-tag">{movie.type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</span>
+          <span>{movie.releaseInfo || movie.year}</span>
+        </div>
+        {movie.description && <p className="hero-copy">{movie.description}</p>}
+        <div className="actions">
+          <Button className="primary" data-action="detail" data-id={movie.id} data-type={movie.type || 'movie'}><Icon name="play" />Xem phim</Button>
+          <LibraryButton movie={movie} />
+        </div>
+        {total > 1 && <div className="slide-position" aria-hidden="true">
+          {Array.from({ length: total }, (_, index) => <span key={index} className={index === position ? 'current' : undefined} />)}
+        </div>}
       </div>
     </div>
   </div>;
