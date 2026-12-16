@@ -4,7 +4,7 @@ import { createPressable } from '@gluestack-ui/pressable';
 import { UIIcon } from '@gluestack-ui/icon/lib/index.web.jsx';
 import {
   ArrowLeft, Bookmark, Check, ChevronDown, ChevronLeft, ChevronRight, Clapperboard,
-  Clock3, Download, Ellipsis, Flame, House, Lock, LockOpen, Mic, Play, Radio, Search, Square, Ticket, Volume2, X
+  Clock3, Download, Ellipsis, Flame, House, Lock, LockOpen, Mic, Play, Radio, Search, SlidersHorizontal, Square, Ticket, Volume2, X
 } from 'lucide-react';
 
 // Use native button behavior for forms, focus, keyboard navigation and Android WebView.
@@ -30,7 +30,7 @@ const icons = {
   play: Play, home: House, new: Flame, series: Clapperboard, search: Search,
   bookmark: Bookmark, check: Check, back: ArrowLeft, next: ChevronRight, prev: ChevronLeft,
   down: ChevronDown, install: Download, lock: Lock, unlock: LockOpen, audio: Volume2, source: Radio, clear: X,
-  mic: Mic, stop: Square, more: Ellipsis, history: Clock3, ticket: Ticket
+  mic: Mic, stop: Square, more: Ellipsis, filter: SlidersHorizontal, history: Clock3, ticket: Ticket
 };
 
 export function Icon({ name }) {

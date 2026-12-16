@@ -1,4 +1,4 @@
-import React, { useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, Icon, Pressable } from './web-controls';
 
 export { Icon };
@@ -33,13 +33,13 @@ function subscribeLibrary(notify) {
 }
 
 function LibraryLabel({ saved }) {
-  return <><Icon name={saved ? 'check' : 'bookmark'} />{saved ? 'Đã lưu' : 'Lưu vào tủ phim'}</>;
+  return <><Icon name={saved ? 'check' : 'bookmark'} />{saved ? 'Đã lưu' : 'Lưu phim'}</>;
 }
 
 function LibraryButton({ movie }) {
   const saved = useSyncExternalStore(subscribeLibrary, () => libraryIds, () => emptyLibrary).has(movie.id);
   return <Button className="secondary" data-action="library-toggle" aria-pressed={saved} data-id={movie.id}>
-    <span className="inline-content" id="library-label"><LibraryLabel saved={saved} /></span>
+    <span className="inline-content"><LibraryLabel saved={saved} /></span>
   </Button>;
 }
 
@@ -48,49 +48,107 @@ function Poster({ src, className = 'poster', lazy = false }) {
     : <div className={className} />;
 }
 
-function MovieCard({ item, eager }) {
-  return <Pressable className="card" data-action="detail" data-id={item.id} data-type={item.type || 'movie'}>
+function MovieCard({ item, eager, selection, children }) {
+  const saved = useSyncExternalStore(subscribeLibrary, () => libraryIds, () => emptyLibrary).has(item.id);
+  return <article className="movie-tile">
+    <Pressable className="card" data-action={selection ? undefined : "detail"} aria-pressed={selection?.has(item.id)} onPress={selection ? () => selection.toggle(item.id) : undefined} data-id={item.id} data-type={item.type || 'movie'}>
     <div className="poster-frame">
       <Poster src={item.poster || item.background} lazy={!eager} />
-      <span className="card-play"><Icon name="play" /></span>
     </div>
     <div className="card-body">
       <div className="card-title">{item.name}</div>
       <div className="card-info">{item.latestEpisode || item.releaseInfo || item.year || (item.type === 'series' ? 'Phim bộ' : 'Phim lẻ')}</div>
     </div>
-  </Pressable>;
+    </Pressable>
+    {!selection && (children || (saved && <ItemActions label={item.name}><Button data-action="library-remove" data-id={item.id}>Bỏ lưu</Button></ItemActions>))}
+    {selection && <span className="selection-marker" aria-hidden="true">{selection.has(item.id) && <Icon name="check" />}</span>}
+  </article>;
 }
 
 function MovieGrid({ items, className = 'grid', eagerCount = 0 }) {
   return <div className={className}>{items.map((item, index) => <MovieCard key={item.id} item={item} eager={index < eagerCount} />)}</div>;
 }
 
-function BrowseAll({ view, label }) {
-  return <Pressable className="browse-link" data-view={view} aria-label={label}>Xem tất cả <Icon name="next" /></Pressable>;
+function BrowseAll({ view, label, text = "Xem tất cả" }) {
+  return <Pressable className="browse-link" data-view={view} aria-label={label || text}>{text} <Icon name="next" /></Pressable>;
 }
 
-function MovieRail({ id, title, items, view, eagerCount }) {
+function useCatalogFeed(feed, visibleCount) {
+  const [page, setPage] = useState(feed.page);
+  const [status, setStatus] = useState('');
+  const marker = useRef(null);
+  const rail = useRef(null);
+  const request = useRef(null);
+  const scanned = useRef(0);
+
+  async function load(retry = false) {
+    if (!feed.page.more || request.current) return;
+    if (retry) scanned.current = 0;
+    const controller = new AbortController();
+    request.current = controller;
+    setStatus('loading');
+    try {
+      const { items, offset, more } = feed.page;
+      const next = await feed.load(offset, controller.signal);
+      if (controller.signal.aborted) return;
+      const unique = new Map(items.map(item => [item.id, item]));
+      next.forEach(item => unique.set(item.id, item));
+      const added = unique.size > items.length;
+      feed.page = { items: [...unique.values()], offset: offset + 20, more: more && next.length > 0 && added };
+      setPage(feed.page);
+      setStatus('');
+    } catch {
+      if (!controller.signal.aborted) setStatus('error');
+    } finally {
+      if (request.current === controller) request.current = null;
+    }
+  }
+
+  useEffect(() => () => {
+    request.current?.abort();
+    request.current = null;
+  }, [feed]);
+
+  useEffect(() => {
+    if (!marker.current || !page.more || status || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      if (visibleCount === 0 && ++scanned.current > 4) setStatus('paused');
+      else load();
+    }, { root: rail.current, rootMargin: rail.current ? '0px 180px 0px 0px' : '0px 0px 320px 0px' });
+    observer.observe(marker.current);
+    return () => observer.disconnect();
+  }, [page, status, visibleCount]);
+
+  return { page, status, marker, rail, load };
+}
+
+function FeedEnd({ feed, horizontal }) {
+  if (!feed.page.more) return null;
+  return <div ref={feed.marker} className={`feed-end${horizontal ? ' feed-end-horizontal' : ''}`}>
+    {feed.status === 'loading' && <div className="feed-placeholder" role="status" aria-label="Đang tải thêm phim" />}
+    {feed.status === 'error' && <Button className="secondary" onPress={() => feed.load(true)}>Thử lại</Button>}
+    {feed.status === 'paused' && <Button className="secondary" onPress={() => feed.load(true)}>Tiếp tục tìm</Button>}
+  </div>;
+}
+
+function MovieRail({ id, title, view, eagerCount, source }) {
+  const feed = useCatalogFeed(source);
+  const items = feed.page.items;
   if (!items.length) return null;
   return <section id={id} className="movie-shelf" aria-label={title}>
     <div className="section-head"><h2>{title}</h2>
-      {view ? <BrowseAll view={view} label={`Xem tất cả ${title.toLowerCase()}`} /> : items.length > 6 && <div className="section-controls">
-        <Pressable className="icon-button" data-action="rail" data-id={id} data-index="-1" aria-label="Phim trước"><Icon name="prev" /></Pressable>
-        <Pressable className="icon-button" data-action="rail" data-id={id} data-index="1" aria-label="Phim tiếp theo"><Icon name="next" /></Pressable>
-      </div>}
+      <div className="section-controls">
+        <BrowseAll view={view} label={`Xem tất cả ${title.toLowerCase()}`} />
+        <Pressable className="icon-button rail-arrow" data-action="rail" data-id={id} data-index="-1" aria-label="Cuộn về trước"><Icon name="prev" /></Pressable>
+        <Pressable className="icon-button rail-arrow" data-action="rail" data-id={id} data-index="1" aria-label="Cuộn sang phải"><Icon name="next" /></Pressable>
+      </div>
     </div>
-    <MovieGrid items={items} className="rail" eagerCount={eagerCount} />
-  </section>;
-}
-
-function CinemaShelf({ items }) {
-  if (!items.length) return null;
-  return <section className="cinema-shelf" aria-labelledby="cinema-title">
-    <div className="section-head"><h2 id="cinema-title">Phim chiếu rạp</h2><BrowseAll view="cinema" label="Xem tất cả phim chiếu rạp" /></div>
-    <div className="cinema-grid">{items.slice(0, 3).map(item => <Pressable key={item.id} className="cinema-card" data-action="detail" data-id={item.id} data-type={item.type || 'movie'}>
-      <Poster src={item.background || item.poster} className="cinema-art" lazy />
-      <span className="cinema-meta"><strong>{item.name}</strong><small>{item.releaseInfo || item.year}</small></span>
-      <span className="cinema-play"><Icon name="play" /></span>
-    </Pressable>)}</div>
+    <div ref={feed.rail} className="rail">
+      {items.map((item, index) => <MovieCard key={item.id} item={item} eager={index < eagerCount} />)}
+      <FeedEnd feed={feed} horizontal />
+    </div>
   </section>;
 }
 
@@ -99,29 +157,180 @@ function Progress({ entry }) {
     aria-label="Tiến độ xem" />;
 }
 
-export function ContinueShelf({ entries, page = false }) {
-  if (!entries.length && !page) return null;
+function useSelection() {
+  const [active, setActive] = useState(false);
+  const [ids, setIds] = useState(new Set());
+  return {
+    active, ids, has: id => ids.has(id),
+    enter(id) {
+      setActive(true);
+      if (id) setIds(new Set([id]));
+    },
+    exit() { setIds(new Set()); setActive(false); },
+    all: ids => setIds(new Set(ids)),
+    toggle(id) {
+      setIds(previous => {
+        const next = new Set(previous);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+    }
+  };
+}
+
+function SelectionTools({ selection, items, remove, action }) {
+  if (!selection.active) return items.length > 0 && <Button className="secondary" onPress={() => selection.enter()}>Chọn</Button>;
+  return <>
+    <Button className="secondary" onPress={() => selection.exit()}>Xong</Button>
+    <Button className="secondary" onPress={() => selection.all(selection.ids.size === items.length ? [] : items)}>
+      {selection.ids.size === items.length ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
+    </Button>
+    <Button className="secondary" disabled={!selection.ids.size} onPress={() => remove([...selection.ids])}>
+      {action} ({selection.ids.size})
+    </Button>
+  </>;
+}
+
+function useLongPress(onHold) {
+  const touch = useRef(null);
+  const held = useRef(false);
+  const clear = () => { clearTimeout(touch.current?.timer); touch.current = null; };
+  useEffect(() => clear, []);
+  return {
+    onPointerDown(event) {
+      held.current = false;
+      if (event.pointerType !== 'touch' || event.target.closest('.item-menu')) return;
+      const { clientX, clientY } = event;
+      touch.current = { clientX, clientY, timer: setTimeout(() => {
+        held.current = true;
+        onHold();
+      }, 500) };
+    },
+    onPointerMove(event) {
+      const point = touch.current;
+      if (point && Math.hypot(event.clientX - point.clientX, event.clientY - point.clientY) > 8) clear();
+    },
+    onPointerCancel: clear, onPointerUp: clear,
+    onContextMenu(event) { if (touch.current || held.current) event.preventDefault(); },
+    onClickCapture(event) {
+      if (!held.current) return;
+      held.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+}
+
+function ItemActions({ label, children }) {
+  const menu = useRef(null);
+  useEffect(() => {
+    const close = event => {
+      if (!menu.current?.contains(event.target)) menu.current?.removeAttribute('open');
+    };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, []);
+  return <details className="item-menu" ref={menu} onKeyDown={event => {
+    if (event.key === 'Escape') { menu.current.open = false; menu.current.querySelector('summary').focus(); }
+  }}>
+    <summary aria-label={`Tùy chọn ${label}`}><Icon name="more" /></summary>
+    <div className="item-menu-actions" onClick={() => { menu.current.open = false; }}>{children}</div>
+  </details>;
+}
+
+export function UndoNotice({ notice, undo }) {
+  return notice && <div className="undo-notice" role="status"><span>{notice}</span><Button className="secondary" onPress={undo}>Hoàn tác</Button></div>;
+}
+
+function ResumeCard({ entry, selection, children }) {
+  const id = entry.movie.id;
+  const hold = useLongPress(() => selection?.enter(id));
+  return <div className="continue-item" {...(selection ? hold : {})}>
+    <Pressable className="continue-card" data-action={selection?.active ? undefined : 'resume'}
+      onPress={selection?.active ? () => selection.toggle(id) : undefined}
+      aria-pressed={selection?.active ? selection.has(id) : undefined}
+      data-type={entry.movie.type} data-id={id} data-episode={entry.id}>
+      <Poster src={entry.movie.background || entry.movie.poster} lazy />
+      <span><strong>{entry.movie.name}</strong><small>{entry.episodeTitle || (entry.movie.type === 'series' ? 'Tập gần nhất' : 'Phim lẻ')}
+        {entry.duration > entry.position && entry.position > 0 ? ` · Còn ${Math.ceil((entry.duration - entry.position) / 60)} phút` : ''}</small>
+        <Progress entry={entry} /></span>
+    </Pressable>
+    {selection?.active ? <span className="selection-marker" aria-hidden="true">{selection.has(id) && <Icon name="check" />}</span> : children}
+  </div>;
+}
+
+function ResumeEpisodes({ entry, remove, notice, undo }) {
+  const selection = useSelection();
+  const episodes = entry?.resumeEpisodes || [];
+  const movieId = entry?.movie.id;
+  const drop = ids => {
+    remove([], ids.map(episodeId => ({ movieId, episodeId })));
+    selection.exit();
+  };
+  return <>
+    <div className="actions selection-tools"><SelectionTools selection={selection} items={episodes.map(item => item.id)} remove={drop} action="Bỏ tập" /></div>
+    <UndoNotice notice={notice} undo={undo} />
+    {episodes.length ? <ul className="resume-episodes">{episodes.map(episode => <li key={episode.id}>
+      <label>
+        {selection.active && <input type="checkbox" checked={selection.has(episode.id)} onChange={() => selection.toggle(episode.id)} />}
+        <span>{episode.episodeTitle || `Tập ${episode.id.split(':').pop()}`}<Progress entry={episode} /></span>
+      </label>
+      {!selection.active && <Button className="secondary" onPress={() => drop([episode.id])}>Bỏ tập</Button>}
+    </li>)}</ul> : <p className="notice">Bộ phim này không còn tập xem dở.</p>}
+  </>;
+}
+
+export function ContinueShelf({ entries, page = false, removeProgress }) {
+  const [list, setList] = useState(entries);
+  const selection = useSelection();
+  const [mutation, setMutation] = useState(null);
+  const [movie, setMovie] = useState(null);
+  const dialog = useRef(null);
+  const remove = (ids, episodes = []) => {
+    const result = removeProgress(ids, episodes);
+    setList(page ? result.items : result.items.slice(0, 8));
+    setMutation({ undo: result.undo, label: episodes.length ? `Đã bỏ ${episodes.length} tập khỏi Xem tiếp` : `Đã bỏ ${ids.length} phim khỏi Xem tiếp` });
+    selection.exit();
+  };
+  const undo = () => {
+    const restored = mutation.undo();
+    setList(page ? restored : restored.slice(0, 8));
+    setMutation(null);
+  };
+  function manage(entry) {
+    setMovie(entry.movie);
+    dialog.current.showModal();
+  }
+  if (!list.length && !page && !mutation) return null;
   return <section className={page ? 'page continue-page' : 'continue-shelf'}>
     <div className="section-head">
       {page ? <h1 className="page-title">Xem tiếp</h1> : <h2>Xem tiếp</h2>}
-      <BrowseAll view={page ? 'watched' : 'resume'} label={page ? 'Lịch sử xem' : 'Tất cả'} />
+      <BrowseAll view={page ? 'watched' : 'resume'} text={page ? 'Lịch sử xem' : 'Xem danh sách'} />
     </div>
-    {entries.length ? <div className="continue-list">{entries.map(entry => (
-      <div key={entry.movie.id} className="continue-item">
-        <Pressable className="continue-card" data-action="resume" data-type={entry.movie.type} data-id={entry.movie.id}>
-          <Poster src={entry.movie.background || entry.movie.poster} lazy />
-          <span><strong>{entry.movie.name}</strong><small>{entry.episodeTitle || (entry.movie.type === 'series' ? 'Tập gần nhất' : 'Phim lẻ')}
-            {entry.duration > entry.position && entry.position > 0 ? ` · Còn ${Math.ceil((entry.duration - entry.position) / 60)} phút` : ''}</small>
-            <Progress entry={entry} />
-          </span>
-        </Pressable>
-        {page && <Pressable className="icon-button" data-action="dismiss-resume" data-id={entry.movie.id} aria-label={`Bỏ ${entry.movie.name} khỏi Xem tiếp`}><Icon name="clear" /></Pressable>}
-      </div>
-    ))}</div> : <Empty><p>Phim đang xem sẽ xuất hiện ở đây.</p><BrowseAll view="home" label="Khám phá phim" /></Empty>}
+    {page && <div className="actions selection-tools"><SelectionTools selection={selection} items={list.map(entry => entry.movie.id)} remove={remove} action="Bỏ phim" /></div>}
+    <UndoNotice notice={mutation?.label} undo={undo} />
+    {list.length ? <div className="continue-list">{list.map(entry => (
+      <ResumeCard key={entry.movie.id} entry={entry} selection={page ? selection : null}>
+        {removeProgress && <ItemActions label={entry.movie.name}>
+          {entry.movie.type === 'series' && <>
+            <Button onPress={() => remove([], [{ movieId: entry.movie.id, episodeId: entry.id }])}>Bỏ tập này</Button>
+            <Button onPress={() => manage(entry)}>Quản lý tập</Button>
+          </>}
+          <Button onPress={() => remove([entry.movie.id])}>Bỏ khỏi Xem tiếp</Button>
+        </ItemActions>}
+      </ResumeCard>
+    ))}</div> : page && <Empty><p>Phim đang xem sẽ xuất hiện ở đây.</p><BrowseAll view="home" text="Khám phá phim" /></Empty>}
+    <dialog className="player-dialog" ref={dialog} aria-labelledby="resume-episodes-title" onClose={() => setMovie(null)}>
+      <div className="section-head"><h2 id="resume-episodes-title">{movie?.name}</h2>
+        <Button className="secondary" onPress={() => dialog.current.close()}>Đóng</Button></div>
+      {movie && <ResumeEpisodes key={movie.id} entry={list.find(entry => entry.movie.id === movie.id)} remove={remove}
+        notice={mutation?.label} undo={undo} />}
+    </dialog>
   </section>;
 }
 
-export function Home({ movie, featured, movies, shows, cinema, entries }) {
+export function Home({ movie, feeds, entries, removeProgress }) {
   return <>
     {movie && <section className="hero" aria-label="Phim nổi bật">
       {(movie.background || movie.poster) && <img className="hero-image" src={movie.background || movie.poster} alt="" fetchpriority="high" />}
@@ -136,15 +345,15 @@ export function Home({ movie, featured, movies, shows, cinema, entries }) {
       </div></div>
     </section>}
     <div className="home-content">
-      <ContinueShelf entries={entries} />
+      <ContinueShelf entries={entries} removeProgress={removeProgress} />
       <nav className="home-categories" aria-label="Khám phá danh mục">
         {[['new', 'Phim mới'], ['movies', 'Phim lẻ'], ['cinema', 'Chiếu rạp'], ['series', 'Thể loại']].map(([view, name]) =>
           <Button key={view} className="secondary" data-view={view}>{name}</Button>)}
       </nav>
-      <MovieRail id="shows" title={shows.some(item => item.latestEpisode) ? 'Phim bộ mới có tập' : 'Phim bộ mới cập nhật'} items={(shows.some(item => item.latestEpisode) ? shows.filter(item => item.latestEpisode) : shows).slice(0, 12)} view="series" eagerCount={3} />
-      <MovieRail id="latest" title="Phim mới cập nhật" items={featured} view="new" />
-      <MovieRail id="movies" title="Phim lẻ" items={movies} view="movies" />
-      <CinemaShelf items={cinema} />
+      <MovieRail id="shows" title="Phim bộ mới cập nhật" source={feeds.shows} view="series" eagerCount={3} />
+      <MovieRail id="latest" title="Phim mới cập nhật" source={feeds.latest} view="new" />
+      <MovieRail id="movies" title="Phim lẻ" source={feeds.movies} view="movies" />
+      <MovieRail id="cinema" title="Phim chiếu rạp" source={feeds.cinema} view="cinema" />
     </div>
   </>;
 }
@@ -159,8 +368,13 @@ export function CatalogPage({ title, subtitle, items, empty, local = false, grid
   </div>;
 }
 
+export function PagedCatalog({ title, source, empty }) {
+  const feed = useCatalogFeed(source);
+  return <><CatalogPage title={title} items={feed.page.items} empty={empty} /><FeedEnd feed={feed} /></>;
+}
+
 const seriesFields = [
-  ['status', 'Tiến độ', item => {
+  ['status', 'Tình trạng', item => {
     if (item.status === 'completed' || /^(?:full|hoàn tất|hoàn thành)\b/i.test(item.latestEpisode || '')) return ['Đã hoàn thành'];
     if (item.status === 'ongoing') return ['Đang chiếu'];
     return [];
@@ -174,47 +388,99 @@ function filterValues(read, item) {
   return [read(item)].flat().filter(Boolean).map(String);
 }
 
-export function SeriesPage({ items, filters, updateFilters, following, more }) {
+function SeriesResults({ source, current, following, options }) {
+  const readVisible = items => items.filter(item => (current.feed !== 'episodes' || /\d/.test(item.latestEpisode || '')) &&
+    seriesFields.every(([key, , read]) => !current[key] || filterValues(read, item).includes(current[key])));
+  const feed = useCatalogFeed(source, readVisible(source.page.items).length);
+  const items = current.feed === 'following' ? following : feed.page.items;
+  items.forEach(item => options.set(item.id, item));
+  const filtered = readVisible(items);
+  return <>
+    {filtered.length ? <MovieGrid items={filtered} /> : feed.status !== 'loading' && <Empty>Chưa thấy phim phù hợp.</Empty>}
+    {current.feed !== 'following' && <FeedEnd feed={feed} />}
+  </>;
+}
+
+const seriesTabs = [['', 'Tất cả'], ['following', 'Đang theo dõi'], ['episodes', 'Mới có tập']];
+
+export function SeriesPage({ filters, updateFilters, following, sourceFor, options }) {
   const [current, setCurrent] = useState(filters);
-  const change = (key, value) => {
-    const next = { ...current, [key]: value };
+  const [draft, setDraft] = useState(current);
+  const dialog = useRef(null);
+  const change = next => {
     updateFilters(next);
     setCurrent(next);
   };
-  const filtered = items.filter(item => (!current.feed || (current.feed === 'following'
-    ? following.has(item.id) : /\d/.test(item.latestEpisode || ''))) &&
-    seriesFields.every(([key, , read]) => !current[key] || filterValues(read, item).includes(current[key])));
-  return <div className="page catalog-page">
+  const count = seriesFields.filter(([key]) => current[key]).length;
+  const query = JSON.stringify([current.feed, ...seriesFields.map(([key]) => current[key] || '')]);
+  return <div className="page catalog-page series-page">
     <header className="page-heading"><h1 className="page-title">Phim bộ</h1></header>
-    <div className="filter-bar" role="group" aria-label="Danh mục phim bộ">
-      {[['', 'Tất cả'], ['following', 'Đang theo dõi'], ['episodes', 'Mới có tập']].map(([value, title]) =>
-        <Button key={value} className="secondary" aria-pressed={(current.feed || '') === value} onPress={() => change('feed', value)}>{title}</Button>)}
+    <div className="series-toolbar">
+      <div className="plain-tabs" role="group" aria-label="Danh mục phim bộ">
+        {seriesTabs.map(([value, title]) => <Pressable key={value} aria-pressed={(current.feed || '') === value}
+          onPress={() => change({ ...current, feed: value })}>{title}</Pressable>)}
+      </div>
+      <Button className="secondary filter-trigger" aria-haspopup="dialog" onPress={event => {
+        const bounds = event.currentTarget.getBoundingClientRect();
+        dialog.current.style.setProperty('--filter-top', `${Math.min(bounds.bottom + 8, window.innerHeight * .3)}px`);
+        dialog.current.style.setProperty('--filter-end', `${Math.max(16, window.innerWidth - bounds.right)}px`);
+        setDraft(current);
+        dialog.current.showModal();
+      }}><Icon name="filter" /><span>Lọc{count ? ` (${count})` : ''}</span></Button>
     </div>
-    <div className="filter-bar">
+    <dialog className="player-dialog filter-dialog" ref={dialog} aria-labelledby="series-filter-heading">
+      <div className="section-head"><h2 id="series-filter-heading">Bộ lọc</h2><Pressable className="icon-button" aria-label="Đóng" onPress={() => dialog.current.close()}><Icon name="clear" /></Pressable></div>
       {seriesFields.map(([key, label, read]) => {
-        const values = [...new Set(items.flatMap(item => filterValues(read, item)))].sort((a, b) => key === 'year' ? Number(b) - Number(a) : a.localeCompare(b, 'vi'));
+        const values = [...new Set([...options.values()].flatMap(item => filterValues(read, item)))].sort((a, b) => key === 'year' ? Number(b) - Number(a) : a.localeCompare(b, 'vi'));
         if (!values.length) return null;
-        return <label key={key}>{label}<select value={current[key] || ''} onChange={event => change(key, event.target.value)}>
-          <option value="">Tất cả</option>{values.map(value => <option key={value}>{value}</option>)}
-        </select></label>;
+        return <fieldset key={key} className="filter-field"><legend>{label}</legend>
+          <div className="filter-options">{['', ...values].map(value =>
+            <Pressable key={value} className="secondary" aria-pressed={(draft[key] || '') === value}
+              onPress={() => setDraft({ ...draft, [key]: value })}>{value || 'Tất cả'}</Pressable>)}</div>
+        </fieldset>;
       })}
-    </div>
-    {filtered.length ? <MovieGrid items={filtered} /> : <Empty>Chưa có phim phù hợp.</Empty>}
-    {more && current.feed !== 'following' && <div className="catalog-more"><Button className="secondary" data-action="series-more">Tải thêm phim</Button></div>}
-    <p id="catalog-message" role="status" />
+      <div className="actions"><Button className="secondary" onPress={() => setDraft({ feed: current.feed })}>Đặt lại</Button>
+        <Button className="primary" onPress={() => { change(draft); dialog.current.close(); }}>Áp dụng</Button></div>
+    </dialog>
+    <SeriesResults key={query} source={sourceFor(query)} current={current} following={following} options={options} />
   </div>;
 }
 
-export function LibraryPage({ items, following }) {
+function LibraryTile({ item, selection, remove }) {
+  const hold = useLongPress(() => selection.enter(item.id));
+  return <div {...hold}>
+    <MovieCard item={item} selection={selection.active ? selection : null}>
+      <ItemActions label={item.name}><Button onPress={() => remove([item.id])}>Bỏ lưu</Button></ItemActions>
+    </MovieCard>
+  </div>;
+}
+
+export function LibraryPage({ items, following, removeSaved }) {
   const [tab, setTab] = useState('saved');
-  const list = tab === 'saved' ? items : following;
+  const [savedItems, setSavedItems] = useState(items);
+  const [mutation, setMutation] = useState(null);
+  const selection = useSelection();
+  useEffect(() => setSavedItems(items), [items]);
+  const list = tab === 'saved' ? savedItems : following;
+  const remove = ids => {
+    const result = removeSaved(ids);
+    setSavedItems(result.items);
+    setMutation({ undo: result.undo, label: `Đã bỏ lưu ${ids.length} phim` });
+    selection.exit();
+  };
   return <div className="page catalog-page">
     <h1 className="page-title">Tủ phim</h1>
-    <div className="filter-bar" role="group" aria-label="Tủ phim">
-      {[['saved', 'Đã lưu'], ['following', 'Đang theo dõi']].map(([value, label]) =>
-        <Button key={value} className="secondary" aria-pressed={tab === value} onPress={() => setTab(value)}>{label}</Button>)}
+    <div className="series-toolbar">
+      <div className="plain-tabs" role="group" aria-label="Tủ phim">
+        {[['saved', 'Đã lưu'], ['following', 'Đang theo dõi']].map(([value, label]) =>
+          <Pressable key={value} aria-pressed={tab === value} onPress={() => { setTab(value); selection.exit(); }}>{label}</Pressable>)}
+      </div>
     </div>
-    {list.length ? <MovieGrid items={list} /> : <Empty>{tab === 'saved' ? 'Phim bạn lưu sẽ xuất hiện ở đây.' : 'Chọn Theo dõi ở trang chi tiết phim bộ.'}</Empty>}
+    {tab === 'saved' && <div className="actions selection-tools"><SelectionTools selection={selection} items={list.map(item => item.id)} remove={remove} action="Bỏ lưu" /></div>}
+    <UndoNotice notice={mutation?.label} undo={() => { setSavedItems(mutation.undo()); setMutation(null); }} />
+    {list.length ? (tab === 'saved' ? <div className="grid">{list.map(item =>
+      <LibraryTile key={item.id} item={item} selection={selection} remove={remove} />)}</div> : <MovieGrid items={list} />)
+      : <Empty>{tab === 'saved' ? 'Phim bạn lưu sẽ xuất hiện ở đây.' : 'Chọn Theo dõi ở trang chi tiết phim bộ.'}</Empty>}
   </div>;
 }
 
@@ -266,33 +532,35 @@ export function MovieFacts({ movie, extra = {} }) {
 }
 
 export function MovieDetail({ movie, showEpisodes, resumeTitle, following }) {
-  return <div className="page detail-page">
-    <Button className="back" data-action="back"><Icon name="back" />Quay lại</Button>
-    <div className="detail">
-      {movie.background && <img className="detail-backdrop" src={movie.background} alt="" />}
-      <Poster src={movie.poster || movie.background} className="detail-poster" />
-      <div className="detail-heading"><div className="eyebrow">{movie.type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</div><h1>{movie.name}</h1>
-        <div className="meta-line">
-          {(movie.releaseInfo || movie.year) && <span className="meta-tag">{movie.releaseInfo || movie.year}</span>}
-          {movie.runtime && <span>{movie.runtime}</span>}
+  const artwork = movie.background || movie.poster;
+  return <div className="detail-page">
+    <section className="detail-hero" aria-label={movie.name}>
+      {artwork && <img className="detail-hero-image" src={artwork} alt="" />}
+      <div className="detail-hero-inner">
+        <Pressable className="detail-back" data-action="back" aria-label="Quay lại"><Icon name="back" /></Pressable>
+        <div className="detail-intro">
+          <h1>{movie.name}</h1>
+          <div className="meta-line">
+            <span>{movie.type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</span>
+            {(movie.year || movie.releaseInfo) && <span>{movie.year || movie.releaseInfo}</span>}
+            {movie.runtime && <span>{movie.runtime}</span>}
+          </div>
+          <div className="actions">
+            <Button className="primary" data-action="start-detail"><Icon name="play" />{resumeTitle || (showEpisodes ? 'Xem từ tập 1' : 'Xem phim')}</Button>
+            <LibraryButton movie={movie} />
+            {movie.type === 'series' && <Button className="secondary" data-action="follow-toggle" data-id={movie.id} aria-pressed={following}>{following ? 'Đang theo dõi' : 'Theo dõi'}</Button>}
+          </div>
         </div>
       </div>
-      <div className="actions">
-        <Button className="primary" data-action="start-detail"><Icon name="play" />{resumeTitle || (showEpisodes ? 'Xem từ tập 1' : 'Xem phim')}</Button>
-        <LibraryButton movie={movie} />
-        {movie.type === 'series' && <Button className="secondary" data-action="follow-toggle" data-id={movie.id} aria-pressed={following}>{following ? 'Đang theo dõi' : 'Theo dõi'}</Button>}
+    </section>
+    <div className="page detail-content">
+      <div className="detail-main">
+        {showEpisodes ? <section id="episode-browser" /> : <section id="audio-picker" />}
       </div>
-    </div>
-    <div className="detail-sections">
-      <div className="detail-playback">
-        {showEpisodes && <section id="episode-browser" />}
-        <section id="audio-picker" />
-        {movie.description && <section className="synopsis">
-          <Pressable className="synopsis-toggle" data-action="disclosure" aria-expanded="true" aria-controls="synopsis-text">Nội dung <Icon name="down" /></Pressable>
-          <p className="description" id="synopsis-text">{movie.description}</p>
-        </section>}
-      </div>
-      <section className="movie-facts" id="movie-facts" />
+      <aside className="detail-info">
+        {movie.description && <section className="synopsis-detail"><h2>Nội dung</h2><p>{movie.description}</p></section>}
+        <section className="movie-facts" id="movie-facts" />
+      </aside>
     </div>
   </div>;
 }
@@ -301,33 +569,48 @@ export function Notice({ message }) {
   return <p className="notice">{message}</p>;
 }
 
-export function EpisodePicker({ videos, last, selected, pages, page, onJump, player, seasons, season, onSeason, progress }) {
+export function EpisodePicker({
+  videos, last, pages, page, onJump, player, seasons, season, onSeason, progress, audioModes, selectedAudio, audioError, onAudio
+}) {
   const start = page * 25;
-  const title = player ? 'Danh sách tập' : 'Chọn tập phim';
-  return <div className="episode-panel">
-    <div className="section-head" tabIndex={-1}><h2>{title}</h2><small>{videos.length} tập</small></div>
-    {!player && selected >= 0 && <Button className="secondary" data-action="streams" data-id={last}><Icon name="play" /> Xem tiếp: {videos[selected].title || `Tập ${selected + 1}`}</Button>}
-    <div className="episode-tools">
-      {seasons.length > 1 && <label className="season-select">Mùa
-        <select value={season} onChange={onSeason}>{seasons.map(value => <option key={value} value={value}>{value}</option>)}</select>
-      </label>}
-      <form onSubmit={onJump}>
+  return <div className={player ? 'episode-panel' : 'detail-episode-panel'}>
+    <div className="episode-heading" tabIndex={-1}>
+      <h2>{player ? 'Danh sách tập' : 'Tập phim'}</h2>
+      <div className="episode-settings">
+        {seasons.length > 1 ? <select value={season} onChange={onSeason} aria-label="Mùa phim">
+          {seasons.map(value => <option key={value} value={value}>Mùa {value}</option>)}
+        </select> : !player && <span className="episode-meta">Mùa {season}</span>}
+        {!player && audioModes?.length > 1 && <select aria-label="Phiên bản" value={selectedAudio || ''}
+          onChange={event => onAudio(event.target.value)}>
+          <option value="" disabled>Phiên bản</option>{audioModes.map(mode => <option key={mode}>{mode}</option>)}
+        </select>}
+        {!player && audioModes?.length === 1 && <span className="episode-meta">{audioModes[0]}</span>}
+        {!player && audioError && <Button className="secondary" data-action="audio-retry">Thử tải bản tiếng</Button>}
+      </div>
+    </div>
+    {pages > 1 && <>
+      <form className="episode-tools" onSubmit={onJump}>
         <label>Đến tập <input name="episode-number" type="number" inputMode="numeric" min="1" max={Math.max(videos.length, Number(videos[videos.length - 1]?.episode) || 0)} required /></label>
         <Button className="secondary" type="submit">Đi</Button>
       </form>
-    </div>
-    {pages > 1 && <div className="episode-ranges" aria-label="Khoảng tập">
-      {Array.from({ length: pages }, (_, i) => <Button key={i} className="secondary" data-action={player ? 'player-range' : 'episode-range'} data-index={i} aria-pressed={i === page}>{i * 25 + 1}–{Math.min((i + 1) * 25, videos.length)}</Button>)}
-    </div>}
-    <div className={player ? 'episode-list' : 'episode-grid'}>{videos.slice(start, start + 25).map((video, index) => {
+      <div className="episode-ranges" aria-label="Khoảng tập">
+        {Array.from({ length: pages }, (_, i) => <Button key={i} className="secondary" data-action={player ? 'player-range' : 'episode-range'} data-index={i} aria-pressed={i === page}>{i * 25 + 1}–{Math.min((i + 1) * 25, videos.length)}</Button>)}
+      </div>
+    </>}
+    <div className={player ? 'episode-list' : 'detail-episode-list'}>{videos.slice(start, start + 25).map((video, index) => {
       const active = video.id === last;
       const saved = progress?.[video.id];
       const number = video.episode || String(video.title || '').match(/\d+/)?.[0] || start + index + 1;
+      const title = video.title && !/^(?:tập|ep\.?)[\s.]*\d+$/i.test(video.title.trim()) ? video.title : `Tập ${number}`;
+      const thumbnail = video.thumbnail || video.thumb;
       return <Pressable key={video.id} className={`episode-chip${active ? ' is-current' : ''}`} data-action={player ? 'player-episode' : 'streams'} data-id={video.id} aria-current={active || undefined}>
-        {player ? <><strong>{video.title || `Tập ${number}`}</strong>
-          {active || saved ? <small>{active ? 'Đang phát' : saved.completed ? 'Đã xem' : 'Xem dở'}</small> : null}
-          {saved && <Progress entry={saved} />}
-        </> : <><small>Tập</small><span>{number}</span>{active && <small>Đã mở</small>}</>}
+        {!player && thumbnail && <Poster src={thumbnail} className="episode-thumb" lazy />}
+        <span className="episode-row-main"><strong>{title}</strong>
+          {video.runtime && <small>{video.runtime}</small>}
+          {(active || saved) && <small>{player && active ? 'Đang phát' : saved?.completed ? 'Đã xem' : 'Xem dở'}</small>}
+          {saved && !saved.completed && <Progress entry={saved} />}
+        </span>
+        {!player && <Icon name="next" />}
       </Pressable>;
     })}</div>
   </div>;

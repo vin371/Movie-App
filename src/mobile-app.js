@@ -46,26 +46,66 @@ function rememberEpisode(id, position) {
   const history = readStored('vietstream-progress', {});
   const previous = history[movieId];
   const episodes = { ...previous?.episodes };
-  if (position) {
-    delete episodes[id];
-    episodes[id] = position;
-  }
-  const episode = episodeVideos().find(item => item.id === id);
+  const video = episodeVideos().find(item => item.id === id);
+  const episodeTitle = video?.title || (video?.episode ? `Tập ${video.episode}` : '') || previous?.episodes?.[id]?.episodeTitle || '';
+  const entry = { ...episodes[id], ...position, episodeTitle, updated: Date.now(), dismissed: false };
+  delete episodes[id];
+  episodes[id] = entry;
   const movie = { id: movieId, name, type, poster, background, releaseInfo, year };
   const record = {
-    id, movie, updated: Date.now(),
-    episodeTitle: episode?.title || (episode?.episode ? `Tập ${episode.episode}` : ''),
+    id, movie, updated: Date.now(), episodeTitle,
     episodes: Object.fromEntries(Object.entries(episodes).slice(-200))
   };
   delete history[movieId];
   writeStored('vietstream-progress', Object.fromEntries([...Object.entries(history).slice(-199), [movieId, record]]));
 }
 
+function inProgress(entry) {
+  if (!entry?.id || entry.dismissed) return [];
+  const episodes = { ...entry.episodes };
+  if (!episodes[entry.id]) episodes[entry.id] = { episodeTitle: entry.episodeTitle, updated: entry.updated };
+  return Object.entries(episodes).filter(([, item]) => !item.dismissed && !item.completed)
+    .reverse().sort((a, b) => (b[1].updated || 0) - (a[1].updated || 0))
+    .map(([id, item]) => ({ ...item, id }));
+}
+
 function continueEntries() {
   return Object.values(readStored('vietstream-progress', {}))
-    .filter(entry => entry.movie?.id && !entry.dismissed && !entry.episodes?.[entry.id]?.completed)
-    .sort((a, b) => b.updated - a.updated)
-    .map(entry => ({ ...entry, ...entry.episodes?.[entry.id] }));
+    .filter(entry => entry.movie?.id)
+    .map(entry => {
+      const resumeEpisodes = inProgress(entry);
+      return { ...entry, ...resumeEpisodes[0], resumeEpisodes };
+    }).filter(entry => entry.resumeEpisodes.length)
+    .sort((a, b) => b.updated - a.updated);
+}
+
+function removeProgress(movieIds, episodes = []) {
+  const history = readStored('vietstream-progress', {});
+  const changed = [];
+  for (const { movieId, episodeId } of [...movieIds.map(movieId => ({ movieId })), ...episodes]) {
+    const record = history[movieId];
+    if (!record) continue;
+    const item = episodeId ? (record.episodes ||= {})[episodeId] ||= {
+      episodeTitle: record.episodeTitle, updated: record.updated
+    } : record;
+    if (item.dismissed) continue;
+    item.dismissed = true;
+    changed.push({ movieId, episodeId });
+  }
+  writeStored('vietstream-progress', history);
+  return {
+    items: continueEntries(),
+    undo() {
+      const latest = readStored('vietstream-progress', {});
+      for (const { movieId, episodeId } of changed) {
+        const record = latest[movieId];
+        const item = episodeId ? record?.episodes?.[episodeId] : record;
+        if (item) delete item.dismissed;
+      }
+      writeStored('vietstream-progress', latest);
+      return continueEntries();
+    }
+  };
 }
 
 function hasEpisodePicker(movie) {
@@ -101,7 +141,7 @@ function renderEpisodes(page, player = false, requestedSeason) {
   const pages = Math.ceil(videos.length / 25);
   const currentPage = Math.max(0, Math.min(pages - 1, page ?? Math.floor(Math.max(0, selected) / 25)));
   if (player) state.playerSeason = season;
-  else state.detailSeason = season;
+  else { state.detailSeason = season; state.detailEpisodePage = currentPage; }
   const onJump = event => {
     event.preventDefault();
     const input = event.currentTarget.elements['episode-number'];
@@ -118,7 +158,8 @@ function renderEpisodes(page, player = false, requestedSeason) {
     else streams(episode.id, true, true);
   };
   show(target, UI.EpisodePicker, {
-    videos, last, selected, pages, page: currentPage, onJump, player, seasons, season, progress: progress?.episodes,
+    videos, last, pages, page: currentPage, onJump, player, seasons, season, progress: progress?.episodes,
+    audioModes: state.audioModes, selectedAudio: state.selectedAudio, audioError: state.audioError, onAudio: selectAudio,
     onSeason: event => renderEpisodes(0, player, Number(event.target.value))
   });
   const activeRange = target.querySelector('.episode-ranges [aria-pressed=true]');
@@ -141,8 +182,9 @@ function episodeVideos() {
 }
 
 async function prepareAudioPicker(movie, knownModes) {
-  const target = document.getElementById('audio-picker');
-  show(target, UI.Loading, { message: 'Đang tải chế độ xem…' });
+  const showEpisodes = hasEpisodePicker(movie);
+  const target = showEpisodes ? null : document.getElementById('audio-picker');
+  if (target) show(target, UI.Loading, { message: 'Đang tải chế độ xem…' });
   try {
     let modes = knownModes || [...new Set((movie.audioVersions || []).map(item => audioMode({name:item.name})))];
     if (!modes.length) {
@@ -154,13 +196,15 @@ async function prepareAudioPicker(movie, knownModes) {
     if (state.current !== movie || state.view !== 'detail') return;
     state.audioModes = modes;
     const previous = readStored(`vietstream-audio:${movie.id}`, null);
-    state.selectedAudio = modes.includes(previous?.audio) ? previous.audio : '';
-    const showEpisodes = hasEpisodePicker(movie);
-    show(target, UI.AudioPicker, { modes, selected: state.selectedAudio, showEpisodes });
-    if (showEpisodes) renderEpisodes();
+    state.selectedAudio = modes.includes(previous?.audio) ? previous.audio : modes.length === 1 ? modes[0] : '';
+    state.audioError = false;
+    if (showEpisodes) renderEpisodes(state.detailEpisodePage, false, state.detailSeason);
+    else show(target, UI.AudioPicker, { modes, selected: state.selectedAudio, showEpisodes });
   } catch {
     if (state.current !== movie || state.view !== 'detail') return;
-    show(target, UI.AudioError);
+    state.audioError = true;
+    if (showEpisodes) renderEpisodes(state.detailEpisodePage, false, state.detailSeason);
+    else show(target, UI.AudioError);
   }
 }
 
@@ -172,10 +216,7 @@ function selectAudio(mode) {
   state.audioPreference = previous?.audio === mode ? previous : {audio:mode};
   writeStored(key, state.audioPreference);
   if (hasEpisodePicker(movie)) {
-    prepareAudioPicker(movie, state.audioModes);
-    const heading = document.querySelector('.episode-panel .section-head');
-    (document.querySelector('.audio-toggle') || heading)?.focus({ preventScroll: true });
-    heading?.scrollIntoView?.({ block: 'nearest' });
+    renderEpisodes(state.detailEpisodePage, false, state.detailSeason);
   } else {
     streams(playbackId(movie), true, true);
   }
@@ -309,7 +350,7 @@ if (navigationId) {
 }
 
 function goBack() {
-  const dialog = document.querySelector('.player-dialog[open]');
+  const dialog = document.querySelector('dialog[open]');
   if (dialog?.open) {
     dialog.close();
     return;
@@ -327,99 +368,93 @@ window.handleAndroidBack = function() {
   return true;
 };
 
-const catalog = async (type, id, skip = 0) => {
-  try {
-    return (await api(`/catalog/${type}/${id}.json?skip=${skip}`)).metas || [];
-  } catch {
-    return [];
-  }
+const catalog = async (type, id, skip = 0, signal) => {
+  const result = await api(`/catalog/${type}/${id}.json?skip=${skip}`, { signal });
+  if (!Array.isArray(result.metas)) throw Error('Danh mục không khả dụng');
+  return result.metas;
 };
+
+function catalogFeed(type, id, items) {
+  return {
+    page: { items: items || [], offset: items ? 20 : 0, more: !items || items.length > 0 },
+    load: (offset, signal) => catalog(type, id, offset, signal)
+  };
+}
 
 async function home(push = true) {
   const request = setView('home', push);
   status('Đang tải phim…');
-  const [featured, other, seriesList, cinema] = await Promise.all([
-    catalog('movie', 'kkphim-phim-le'),
-    catalog('movie', 'phim4k-phim-le'),
-    catalog('series', 'kkphim-phim-bo'),
-    catalog('movie', 'kkphim-chieu-rap')
-  ]);
+  const configs = {
+    latest: ['movie', 'kkphim-phim-le'],
+    movies: ['movie', 'phim4k-phim-le'],
+    shows: ['series', 'kkphim-phim-bo'],
+    cinema: ['movie', 'kkphim-chieu-rap']
+  };
+  const results = await Promise.all(Object.entries(configs).map(async ([key, [type, id]]) =>
+    [key, catalogFeed(type, id, await catalog(type, id).catch(() => []))]));
   if (request !== state.viewRequest) return;
-  state.items = [...featured, ...other, ...seriesList, ...cinema];
+  const feeds = Object.fromEntries(results);
+  state.items = results.flatMap(([, feed]) => feed.page.items);
   if (!state.items.length) {
     renderPage(UI.PageError, { message: 'Hiện chưa tải được danh sách phim.' });
     return;
   }
   renderPage(UI.Home, {
-    movie: [...state.items].find(item => item.background) || state.items[0],
-    featured, movies: other, shows: seriesList, cinema, entries: continueEntries().slice(0, 8)
+    movie: state.items.find(item => item.background) || state.items[0],
+    feeds, entries: continueEntries().slice(0, 8), removeProgress
   });
 }
 
-async function movies(push = true) {
-  const request = setView('movies', push);
-  status('Đang tải phim lẻ…');
-  const items = await catalog('movie', 'kkphim-phim-le');
-  if (request !== state.viewRequest) return;
-  state.items = items;
-  renderPage(UI.CatalogPage, { title: 'Phim lẻ', items, empty: 'Chưa tải được phim lẻ.' });
+async function openCatalog(view, title, provider, push) {
+  const request = setView(view, push);
+  status('Đang tải phim…');
+  try {
+    const items = await catalog('movie', provider);
+    if (request !== state.viewRequest) return;
+    state.items = items;
+    renderPage(UI.PagedCatalog, { title, source: catalogFeed('movie', provider, items), empty: 'Chưa có phim trong danh mục này.' });
+  } catch (e) {
+    if (request === state.viewRequest) error(e);
+  }
 }
 
-async function newest(push = true) {
-  const request = setView('new', push);
-  status('Đang tải phim mới…');
-  const items = await catalog('movie', 'kkphim-phim-le');
-  if (request !== state.viewRequest) return;
-  state.items = items;
-  renderPage(UI.CatalogPage, { title: 'Phim mới', items, subtitle: 'Phim lẻ mới cập nhật', empty: 'Chưa tải được phim mới.' });
-}
-
+const movies = (push = true) => openCatalog('movies', 'Phim lẻ', 'kkphim-phim-le', push);
+const newest = (push = true) => openCatalog('new', 'Phim mới', 'kkphim-phim-le', push);
+const cinema = (push = true) => openCatalog('cinema', 'Chiếu rạp', 'kkphim-chieu-rap', push);
 const followed = () => readStored('vietstream-following', []);
-const seriesFilters = {};
-
-function mergeFollowed(items, tracked) {
-  const byId = new Map(tracked.map(item => [item.id, item]));
-  const catalog = items.map(item => ({ ...byId.get(item.id), ...item }));
-  const known = new Set(catalog.map(item => item.id));
-  return [...catalog, ...tracked.filter(item => !known.has(item.id))];
-}
-
-function renderSeries() {
-  const tracked = followed();
-  state.items = mergeFollowed(state.seriesItems, tracked);
-  renderPage(UI.SeriesPage, {
-    items: state.items, filters: seriesFilters, updateFilters: filters => Object.assign(seriesFilters, filters),
-    following: new Set(tracked.map(item => item.id)), more: state.seriesMore
-  });
-}
+let seriesFilters = {};
+const seriesFeeds = new Map();
+const seriesOptions = new Map();
 
 async function series(push = true) {
   const request = setView('series', push);
-  if (state.seriesItems) {
-    renderSeries();
-    return;
+  if (!state.seriesFirstPage) {
+    status('Đang tải phim bộ…');
+    try {
+      const items = await catalog('series', 'kkphim-phim-bo');
+      if (request !== state.viewRequest) return;
+      state.seriesFirstPage = items;
+      items.forEach(item => seriesOptions.set(item.id, item));
+    } catch (e) {
+      if (request === state.viewRequest) error(e);
+      return;
+    }
   }
-  status('Đang tải phim bộ…');
-  const items = await catalog('series', 'kkphim-phim-bo');
-  if (request !== state.viewRequest) return;
-  state.seriesItems = items;
-  state.seriesMore = items.length > 0;
-  state.seriesOffset = 20;
-  renderSeries();
-}
-
-async function moreSeries(button) {
-  button.disabled = true;
-  const request = state.viewRequest;
-  const items = await catalog('series', 'kkphim-phim-bo', state.seriesOffset);
-  if (request !== state.viewRequest) return;
-  const fresh = items.filter(item => !state.seriesItems.some(existing => existing.id === item.id));
-  state.seriesItems.push(...fresh);
-  state.seriesOffset += 20;
-  state.seriesMore = fresh.length > 0;
-  const scroll = window.scrollY;
-  renderSeries();
-  window.scrollTo(0, scroll);
+  state.items = [...seriesOptions.values(), ...followed()];
+  renderPage(UI.SeriesPage, {
+    filters: seriesFilters,
+    updateFilters: filters => { seriesFilters = filters; seriesFeeds.clear(); },
+    following: followed().map(item => ({ ...item, ...seriesOptions.get(item.id) })),
+    options: seriesOptions,
+    sourceFor(query) {
+      if (!seriesFeeds.has(query)) {
+        const feed = catalogFeed('series', 'kkphim-phim-bo', state.seriesFirstPage);
+        if (seriesFeeds.size >= 8) seriesFeeds.delete(seriesFeeds.keys().next().value);
+        seriesFeeds.set(query, feed);
+      }
+      return seriesFeeds.get(query);
+    }
+  });
 }
 
 async function library(push = true) {
@@ -427,7 +462,7 @@ async function library(push = true) {
   const items = saved();
   const tracked = followed();
   state.items = [...items, ...tracked];
-  renderPage(UI.LibraryPage, { items, following: tracked });
+  renderPage(UI.LibraryPage, { items, following: tracked, removeSaved });
   if (!tracked.length) return;
   const fresh = await Promise.all(tracked.slice(-12).map(async movie => {
     try {
@@ -441,22 +476,13 @@ async function library(push = true) {
     return meta ? { ...item, latestEpisode: meta.latestEpisode || item.latestEpisode } : item;
   });
   writeStored('vietstream-following', updated);
-  state.items = [...items, ...updated];
-  show(app, UI.LibraryPage, { items, following: updated, key: pageKey });
+  state.items = [...saved(), ...updated];
+  show(app, UI.LibraryPage, { items: saved(), following: updated, removeSaved, key: pageKey });
 }
 
 function resume(push = true) {
   setView('resume', push);
-  renderPage(UI.ContinueShelf, { entries: continueEntries(), page: true });
-}
-
-async function cinema(push = true) {
-  const request = setView('cinema', push);
-  status('Đang tải phim chiếu rạp…');
-  const items = await catalog('movie', 'kkphim-chieu-rap');
-  if (request !== state.viewRequest) return;
-  state.items = items;
-  renderPage(UI.CatalogPage, { title: 'Chiếu rạp', items, gridClass: 'grid tab-grid', empty: 'Chưa tải được phim chiếu rạp.' });
+  renderPage(UI.ContinueShelf, { entries: continueEntries(), page: true, removeProgress });
 }
 
 async function watched(push = true) {
@@ -625,14 +651,18 @@ async function detail(type, id, push = true, resumeId = null) {
     state.current = m;
     state.audioModes = [];
     state.selectedAudio = '';
+    state.audioError = false;
+    state.detailSeason = undefined;
+    state.detailEpisodePage = undefined;
     state.lastDetail = { type: m.type, id };
     const showEpisodes = hasEpisodePicker(m);
     const progress = watchedEpisode();
-    const last = episodeVideos().find(video => video.id === progress?.id);
-    const resumeTitle = progress && !progress.episodes?.[progress.id]?.completed
+    const resumable = inProgress(progress)[0];
+    const last = episodeVideos().find(video => video.id === resumable?.id);
+    const resumeTitle = resumable
       ? (last ? `Xem tiếp ${last.title || `tập ${last.episode}`}` : 'Xem tiếp') : '';
     if (resumeId) {
-      await streams(resumeId === true ? progress?.id || playbackId(m) : resumeId, push && state.view !== 'detail', true);
+      await streams(resumeId === true ? resumable?.id || playbackId(m) : resumeId, push && state.view !== 'detail', true);
       return;
     }
     renderPage(UI.MovieDetail, { movie: m, showEpisodes, resumeTitle, following: followed().some(item => item.id === m.id) });
@@ -1191,12 +1221,27 @@ function toggleOverlayLock() {
 }
 
 function toggleLibrary(id) {
-  const item = state.current?.id === id ? state.current : state.items.find(x => x.id === id);
+  const item = state.current?.id === id ? state.current : state.items.find(x => x.id === id) || seriesOptions.get(id) || saved().find(x => x.id === id);
   if (!item) return;
   let list = saved();
   list = list.some(x => x.id === id) ? list.filter(x => x.id !== id) : [...list, item];
   writeStored('vietstream-library', list);
   updateLibraryTab(list);
+}
+
+function removeSaved(ids) {
+  const previous = saved();
+  const removed = previous.filter(item => ids.includes(item.id));
+  const remaining = previous.filter(item => !ids.includes(item.id));
+  writeStored('vietstream-library', remaining);
+  updateLibraryTab(remaining);
+  return { items: remaining, undo() {
+    const latest = saved();
+    const restored = [...latest, ...removed.filter(item => !latest.some(old => old.id === item.id))];
+    writeStored('vietstream-library', restored);
+    updateLibraryTab(restored);
+    return restored;
+  } };
 }
 
 const views = { home, new: newest, movies, series, cinema, watched, resume, search, library };
@@ -1215,21 +1260,12 @@ document.addEventListener('click', event => {
     return;
   }
   if (action === 'detail') detail(type, id);
-  else if (action === 'resume') detail(type || 'movie', id, true, true);
-  else if (action === 'dismiss-resume') {
-    const history = readStored('vietstream-progress', {});
-    if (history[id]) {
-      history[id].dismissed = true;
-      writeStored('vietstream-progress', history);
-      resume(false);
-    }
-  }
+  else if (action === 'resume') detail(type || 'movie', id, true, button.dataset.episode || true);
   else if (action === 'start-detail') {
-    const progress = watchedEpisode();
-    const id = progress && !progress.episodes?.[progress.id]?.completed ? progress.id : playbackId(state.current);
+    const progress = inProgress(watchedEpisode())[0];
+    const id = progress?.id || playbackId(state.current);
     streams(id, true, true);
   }
-  else if (action === 'series-more') moreSeries(button);
   else if (action === 'follow-toggle') {
     const movie = state.current;
     const list = followed();
@@ -1299,6 +1335,11 @@ document.addEventListener('click', event => {
   }
   else if (action === 'audio-retry') prepareAudioPicker(state.current);
   else if (action === 'library-toggle') toggleLibrary(id);
+  else if (action === 'library-remove') {
+    const result = removeSaved([id]);
+    const target = document.getElementById('collection-feedback');
+    show(target, UI.UndoNotice, { notice: 'Đã bỏ lưu phim', undo() { result.undo(); render(target, null); } });
+  }
   else if (action === 'overlay-lock') toggleOverlayLock();
   else if (action === 'detail-back' || action === 'back') goBack();
   else if (action === 'home') {

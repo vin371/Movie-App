@@ -39,7 +39,8 @@ test('10,000 episodes render only 25; saved episode opens its correct page and s
   assert.equal((html.match(/class="episode-chip[ "]/g) || []).length, 25);
   assert.match(html, /is-current[^]*data-id="ep9876" aria-current="true"/);
   assert.match(html, /data-index="395" aria-pressed="true"/);
-  assert.match(html, /Xem tiếp: Tập 9876/);
+  assert.match(html, /Tập 9876/);
+  assert.doesNotMatch(html, /episode-grid/);
   f.run('renderEpisodes(999999)');
   assert.match(f.elements.get('episode-browser').innerHTML, /data-index="399" aria-pressed="true"/);
   assert.doesNotMatch(html, /data-action="episode-(prev|next)"/);
@@ -62,7 +63,7 @@ test('home renders the first featured film together with the cinema rail', async
   await f.run('home(false)');
   const html = f.elements.get('app-content').innerHTML;
   assert.match(html, /class="hero"[^]*<h1>Phim nổi bật đầu tiên<\/h1>/);
-  assert.match(html, /class="cinema-shelf"[^]*Phim chiếu rạp/);
+  assert.match(html, /id="cinema"[^]*Phim chiếu rạp/);
 });
 
 test('voice search requests Vietnamese speech and submits the transcript as a movie query', () => {
@@ -386,4 +387,32 @@ test('a failing video CDN falls back to the original URL for the selected audio 
   } finally {
     f.run('state.stopSource()');
   }
+});
+
+
+test('removing selected episodes keeps their saved positions and resumes the latest remaining episode', () => {
+  const f = fixture();
+  f.run(`state.current = {id:'series', name:'Bộ phim', type:'series', videos:[
+    {id:'ep1',title:'Tập 1'}, {id:'ep2',title:'Tập 2'}, {id:'ep3',title:'Tập 3'}
+  ]};
+  rememberEpisode('ep1', { position: 34, duration: 120 });
+  rememberEpisode('ep2', { position: 65, duration: 120 });
+  rememberEpisode('ep3', { position: 78, duration: 120 });
+  result = removeProgress([], [{movieId:'series',episodeId:'ep3'}, {movieId:'series',episodeId:'ep2'}]);`);
+  assert.equal(f.run('result.items[0].id'), 'ep1');
+  assert.equal(f.run('watchedEpisode().episodes.ep3.position'), 78);
+  assert.equal(f.run('result.undo()[0].id'), 'ep3');
+  f.run("removeProgress(['series']);");
+  assert.equal(f.run('continueEntries().length'), 0);
+  assert.equal(f.run('watchedEpisode().episodes.ep2.position'), 65);
+});
+
+test('bulk removal and undo of saved movies leaves watching progress intact', () => {
+  const f = fixture();
+  f.run(`writeStored('vietstream-library', [{id:'a'}, {id:'b'}, {id:'c'}]);
+    writeStored('vietstream-progress', {a:{id:'old',updated:1}});
+    result = removeSaved(['a','c']);`);
+  assert.equal(f.run("saved().map(item => item.id).join(',')"), 'b');
+  assert.equal(f.run("readStored('vietstream-progress',{}).a.id"), 'old');
+  assert.equal(f.run('result.undo().length'), 3);
 });

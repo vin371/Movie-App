@@ -42,6 +42,7 @@ export function Shell() {
     </div>
   </header>
   <main id="app-content"></main>
+  <div className="collection-feedback" id="collection-feedback" />
   <nav className="bottom-nav" aria-label="Điều hướng chính">
     <Pressable data-view="home"><span className="tab-icon"><Icon name="home" /></span>Khám phá</Pressable>
     <Pressable data-view="series"><span className="tab-icon"><Icon name="series" /></span>Phim bộ</Pressable>
