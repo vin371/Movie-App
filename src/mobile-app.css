@@ -880,3 +880,14 @@ button .icon { width: 18px; height: 18px; }
   .detail-hero:not(:has(.detail-hero-image)) .detail-hero-inner { padding-top: 68px; }
   .collection-feedback { bottom: calc(64px + env(safe-area-inset-bottom)); }
 }
+
+@media (max-width: 979px) {
+  .player-sidebar { display: block; }
+  .player-sidebar .episode-panel { padding: 0; border: 0; border-radius: 0; background: transparent; }
+  .player-sidebar .episode-list { max-height: none; overflow: visible; padding: 0; gap: 0; border-top: 1px solid var(--line); }
+  .player-sidebar .episode-chip { width: 100%; padding: 12px 8px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
+  .player-sidebar .episode-chip.is-current { border-bottom-color: var(--line); background: var(--accent-surface); }
+}
+@media (max-width: 720px) {
+  .player-toolbar { grid-template-columns: 1fr 1fr; }
+}

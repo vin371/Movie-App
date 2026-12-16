@@ -681,7 +681,6 @@ export function PlayerPage({ title, source, series }) {
         <div className="player-toolbar">
           {series && <>
             <Button className="secondary" id="previous-episode" data-action="player-neighbor" data-index="-1"><Icon name="prev" />Tập trước</Button>
-            <Button className="secondary mobile-episode-button" data-action="open-episodes" aria-haspopup="dialog">Danh sách tập</Button>
             <Button className="secondary" id="following-episode" data-action="player-neighbor" data-index="1">Tập sau<Icon name="next" /></Button>
           </>}
           <Button className="secondary player-source-button" data-action="open-sources" aria-haspopup="dialog"><Icon name="audio" />Phiên bản / Nguồn phát</Button>
@@ -695,9 +694,6 @@ export function PlayerPage({ title, source, series }) {
       </div>
       {series && <aside className="player-sidebar" id="player-sidebar"><div id="player-episodes" /></aside>}
     </div>
-    {series && <dialog className="player-dialog" id="episode-dialog" aria-label="Danh sách tập">
-      <div className="dialog-tools"><Button className="secondary" data-action="close-player-dialog">Đóng</Button></div>
-    </dialog>}
     <dialog className="player-dialog" id="source-dialog" aria-labelledby="source-dialog-title">
       <div className="section-head"><h2 id="source-dialog-title">Nguồn phát</h2><Button className="secondary" data-action="close-player-dialog">Đóng</Button></div>
       <div id="player-source-options" />

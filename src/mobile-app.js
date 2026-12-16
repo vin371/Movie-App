@@ -167,7 +167,9 @@ function renderEpisodes(page, player = false, requestedSeason) {
   if (ranges) ranges.scrollLeft += activeRange.getBoundingClientRect().left - ranges.getBoundingClientRect().left - 4;
   const episodeList = target.querySelector('.episode-list');
   const activeEpisode = episodeList?.querySelector('[aria-current="true"]');
-  if (activeEpisode) episodeList.scrollTop = activeEpisode.offsetTop - episodeList.offsetTop;
+  if (activeEpisode && episodeList.scrollHeight > episodeList.clientHeight) {
+    episodeList.scrollTop = activeEpisode.offsetTop;
+  }
 }
 
 function episodeVideos() {
@@ -754,11 +756,6 @@ function play(index) {
   };
   wrap.addEventListener('click', showControlsTemporarily);
   wrap.addEventListener('touchstart', showControlsTemporarily, { passive: true });
-  const dialog = document.getElementById('episode-dialog');
-  dialog?.addEventListener('close', () => {
-    const episodes = document.getElementById('player-episodes');
-    if (episodes && dialog.contains(episodes)) document.getElementById('player-sidebar')?.append(episodes);
-  });
   const choices = [...new Set([...(state.availableStreams || []), ...state.streams])];
   startPlayerSource(state.episodeId, choices, source);
 }
@@ -863,8 +860,6 @@ async function switchPlayerEpisode(id) {
       return;
     }
     status.hidden = true;
-    const episodeDialog = document.getElementById('episode-dialog');
-    if (episodeDialog?.open) episodeDialog.close();
     showPlayerSources(id, sources, sources.length ? 'Tập này cần chọn phiên bản khác.' : 'Tập này chưa có nguồn phát.');
   } catch {
     if (current()) status.textContent = 'Chưa tải được nguồn của tập này. Hãy chọn lại để thử.';
@@ -1298,7 +1293,6 @@ document.addEventListener('click', event => {
   else if (action === 'streams') streams(id, true, true);
   else if (action === 'play') play(Number(index));
   else if (action === 'player-episode') {
-    if (document.getElementById('episode-dialog')?.open) document.getElementById('episode-dialog').close();
     switchPlayerEpisode(id);
   }
   else if (action === 'player-range') {
@@ -1309,12 +1303,6 @@ document.addEventListener('click', event => {
     const videos = episodeVideos();
     const current = videos.findIndex(episode => episode.id === state.episodeId);
     if (current >= 0) switchPlayerEpisode(videos[current + Number(index)]?.id);
-  }
-  else if (action === 'open-episodes') {
-    const dialog = document.getElementById('episode-dialog');
-    dialog.append(document.getElementById('player-episodes'));
-    dialog.showModal();
-    renderEpisodes(undefined, true);
   }
   else if (action === 'open-sources') showPlayerSources(state.episodeId, state.streams);
   else if (action === 'close-player-dialog') button.closest('dialog').close();
