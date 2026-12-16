@@ -127,7 +127,7 @@ function useCatalogFeed(feed, visibleCount) {
 function FeedEnd({ feed, horizontal }) {
   if (!feed.page.more) return null;
   return <div ref={feed.marker} className={`feed-end${horizontal ? ' feed-end-horizontal' : ''}`}>
-    {feed.status === 'loading' && <div className="feed-placeholder" role="status" aria-label="Đang tải thêm phim" />}
+    <div className="feed-placeholder" role="status" data-loading={feed.status === 'loading'}>{feed.status === 'loading' ? 'Đang tải thêm phim' : ''}</div>
     {feed.status === 'error' && <Button className="secondary" onPress={() => feed.load(true)}>Thử lại</Button>}
     {feed.status === 'paused' && <Button className="secondary" onPress={() => feed.load(true)}>Tiếp tục tìm</Button>}
   </div>;
@@ -260,7 +260,7 @@ function ResumeCard({ entry, selection, children }) {
   </div>;
 }
 
-function ResumeEpisodes({ entry, remove, notice, undo }) {
+function ResumeEpisodes({ entry, remove }) {
   const selection = useSelection();
   const episodes = entry?.resumeEpisodes || [];
   const movieId = entry?.movie.id;
@@ -269,55 +269,54 @@ function ResumeEpisodes({ entry, remove, notice, undo }) {
     selection.exit();
   };
   return <>
-    <div className="actions selection-tools"><SelectionTools selection={selection} items={episodes.map(item => item.id)} remove={drop} action="Bỏ tập" /></div>
-    <UndoNotice notice={notice} undo={undo} />
+    <div className="actions selection-tools"><SelectionTools selection={selection} items={episodes.map(item => item.id)} remove={drop} action="Xóa tập" /></div>
     {episodes.length ? <ul className="resume-episodes">{episodes.map(episode => <li key={episode.id}>
       <label>
         {selection.active && <input type="checkbox" checked={selection.has(episode.id)} onChange={() => selection.toggle(episode.id)} />}
         <span>{episode.episodeTitle || `Tập ${episode.id.split(':').pop()}`}<Progress entry={episode} /></span>
       </label>
-      {!selection.active && <Button className="secondary" onPress={() => drop([episode.id])}>Bỏ tập</Button>}
+      {!selection.active && <Button className="secondary" onPress={() => drop([episode.id])}>Xóa tập</Button>}
     </li>)}</ul> : <p className="notice">Bộ phim này không còn tập xem dở.</p>}
   </>;
 }
 
-export function ContinueShelf({ entries, page = false, removeProgress }) {
+export function ContinueShelf({ entries, page = false, history = false, removeProgress }) {
   const [list, setList] = useState(entries);
   const selection = useSelection();
-  const [mutation, setMutation] = useState(null);
+  const [pending, setPending] = useState(null);
   const [movie, setMovie] = useState(null);
   const dialog = useRef(null);
+  const confirm = useRef(null);
   const remove = (ids, episodes = []) => {
-    const result = removeProgress(ids, episodes);
-    setList(page ? result.items : result.items.slice(0, 8));
-    setMutation({ undo: result.undo, label: episodes.length ? `Đã bỏ ${episodes.length} tập khỏi Xem tiếp` : `Đã bỏ ${ids.length} phim khỏi Xem tiếp` });
-    selection.exit();
+    setPending({ ids, episodes });
+    confirm.current.showModal();
   };
-  const undo = () => {
-    const restored = mutation.undo();
-    setList(page ? restored : restored.slice(0, 8));
-    setMutation(null);
+  const applyRemoval = () => {
+    if (!pending) return;
+    const result = removeProgress(pending.ids, pending.episodes);
+    setList(history ? result.history : page ? result.items : result.items.slice(0, 8));
+    selection.exit();
+    confirm.current.close();
   };
   function manage(entry) {
     setMovie(entry.movie);
     dialog.current.showModal();
   }
-  if (!list.length && !page && !mutation) return null;
+  if (!list.length && !page && !pending) return null;
   return <section className={page ? 'page continue-page' : 'continue-shelf'}>
     <div className="section-head">
-      {page ? <h1 className="page-title">Xem tiếp</h1> : <h2>Xem tiếp</h2>}
-      <BrowseAll view={page ? 'watched' : 'resume'} text={page ? 'Lịch sử xem' : 'Xem danh sách'} />
+      {page ? <h1 className="page-title">{history ? 'Lịch sử xem' : 'Xem tiếp'}</h1> : <h2>Xem tiếp</h2>}
+      <BrowseAll view={history ? 'resume' : page ? 'watched' : 'resume'} text={history ? 'Xem tiếp' : page ? 'Lịch sử xem' : 'Xem danh sách'} />
     </div>
-    {page && <div className="actions selection-tools"><SelectionTools selection={selection} items={list.map(entry => entry.movie.id)} remove={remove} action="Bỏ phim" /></div>}
-    <UndoNotice notice={mutation?.label} undo={undo} />
+    {page && <div className="actions selection-tools"><SelectionTools selection={selection} items={list.map(entry => entry.movie.id)} remove={remove} action="Xóa phim" /></div>}
     {list.length ? <div className="continue-list">{list.map(entry => (
       <ResumeCard key={entry.movie.id} entry={entry} selection={page ? selection : null}>
         {removeProgress && <ItemActions label={entry.movie.name}>
           {entry.movie.type === 'series' && <>
-            <Button onPress={() => remove([], [{ movieId: entry.movie.id, episodeId: entry.id }])}>Bỏ tập này</Button>
+            <Button onPress={() => remove([], [{ movieId: entry.movie.id, episodeId: entry.id }])}>Xóa tập này</Button>
             <Button onPress={() => manage(entry)}>Quản lý tập</Button>
           </>}
-          <Button onPress={() => remove([entry.movie.id])}>Bỏ khỏi Xem tiếp</Button>
+          <Button onPress={() => remove([entry.movie.id])}>Xóa lịch sử phim</Button>
         </ItemActions>}
       </ResumeCard>
     ))}</div> : page && <Empty><p>Phim đang xem sẽ xuất hiện ở đây.</p><BrowseAll view="home" text="Khám phá phim" /></Empty>}
@@ -325,7 +324,15 @@ export function ContinueShelf({ entries, page = false, removeProgress }) {
       <div className="section-head"><h2 id="resume-episodes-title">{movie?.name}</h2>
         <Button className="secondary" onPress={() => dialog.current.close()}>Đóng</Button></div>
       {movie && <ResumeEpisodes key={movie.id} entry={list.find(entry => entry.movie.id === movie.id)} remove={remove}
-        notice={mutation?.label} undo={undo} />}
+        />}
+    </dialog>
+    <dialog className="player-dialog" ref={confirm} aria-labelledby="confirm-history-title" onClose={() => { if (!confirm.current?.open) setPending(null); }}>
+      <h2 id="confirm-history-title">Xóa vĩnh viễn?</h2>
+      <p>Tiến độ và lịch sử của {pending?.episodes.length ? `${pending.episodes.length} tập` : `${pending?.ids.length || ''} phim`} sẽ bị xóa.</p>
+      <div className="actions">
+        <Button className="secondary" onPress={() => confirm.current.close()}>Hủy</Button>
+        <Button className="primary" onPress={applyRemoval}>Xóa vĩnh viễn</Button>
+      </div>
     </dialog>
   </section>;
 }
@@ -579,7 +586,7 @@ export function EpisodePicker({
       <div className="episode-settings">
         {seasons.length > 1 ? <select value={season} onChange={onSeason} aria-label="Mùa phim">
           {seasons.map(value => <option key={value} value={value}>Mùa {value}</option>)}
-        </select> : !player && <span className="episode-meta">Mùa {season}</span>}
+        </select> : null}
         {!player && audioModes?.length > 1 && <select aria-label="Phiên bản" value={selectedAudio || ''}
           onChange={event => onAudio(event.target.value)}>
           <option value="" disabled>Phiên bản</option>{audioModes.map(mode => <option key={mode}>{mode}</option>)}
@@ -665,7 +672,7 @@ export function LockLabel({ locked }) {
 
 export function PlayerPage({ title, source, series }) {
   return <div className="page player-page">
-    <Button className="back" data-action="back"><Icon name="back" />Quay lại</Button>
+    <div className="player-back-row"><Button className="back" data-action="back"><Icon name="back" />Quay lại</Button></div>
     <div className="player-heading">
       <div><h1 className="page-title">{title}</h1><p className="page-subtitle" id="player-episode-title" hidden={!series} /></div>
       <p className="page-subtitle" id="player-source">{source}</p>

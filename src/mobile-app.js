@@ -79,33 +79,34 @@ function continueEntries() {
     .sort((a, b) => b.updated - a.updated);
 }
 
+function historyEntries() {
+  return Object.values(readStored('vietstream-progress', {}))
+    .filter(entry => entry.movie?.id)
+    .sort((a, b) => b.updated - a.updated)
+    .map(entry => ({
+      ...entry,
+      resumeEpisodes: Object.entries({ [entry.id]: { episodeTitle: entry.episodeTitle }, ...entry.episodes })
+        .reverse().map(([id, item]) => ({ ...item, id }))
+    }));
+}
+
 function removeProgress(movieIds, episodes = []) {
   const history = readStored('vietstream-progress', {});
-  const changed = [];
-  for (const { movieId, episodeId } of [...movieIds.map(movieId => ({ movieId })), ...episodes]) {
+  movieIds.forEach(id => delete history[id]);
+  for (const { movieId, episodeId } of episodes) {
     const record = history[movieId];
     if (!record) continue;
-    const item = episodeId ? (record.episodes ||= {})[episodeId] ||= {
-      episodeTitle: record.episodeTitle, updated: record.updated
-    } : record;
-    if (item.dismissed) continue;
-    item.dismissed = true;
-    changed.push({ movieId, episodeId });
+    if (record.episodes) delete record.episodes[episodeId];
+    if (record.id === episodeId) {
+      const remaining = Object.entries(record.episodes || {}).reverse()[0];
+      if (!remaining) { delete history[movieId]; continue; }
+      [record.id] = remaining;
+      record.episodeTitle = remaining[1].episodeTitle;
+      record.updated = remaining[1].updated || record.updated;
+    }
   }
   writeStored('vietstream-progress', history);
-  return {
-    items: continueEntries(),
-    undo() {
-      const latest = readStored('vietstream-progress', {});
-      for (const { movieId, episodeId } of changed) {
-        const record = latest[movieId];
-        const item = episodeId ? record?.episodes?.[episodeId] : record;
-        if (item) delete item.dismissed;
-      }
-      writeStored('vietstream-progress', latest);
-      return continueEntries();
-    }
-  };
+  return { items: continueEntries(), history: historyEntries() };
 }
 
 function hasEpisodePicker(movie) {
@@ -352,7 +353,7 @@ if (navigationId) {
 }
 
 function goBack() {
-  const dialog = document.querySelector('dialog[open]');
+  const dialog = document.querySelector('dialog[open]:last-of-type') || document.querySelector('dialog[open]');
   if (dialog?.open) {
     dialog.close();
     return;
@@ -503,7 +504,12 @@ async function watched(push = true) {
   }));
   if (request !== state.viewRequest) return;
   state.items = movies.filter(movie => movie?.id);
-  renderPage(UI.CatalogPage, { title: 'Đã xem', items: state.items, gridClass: 'grid tab-grid', empty: 'Chưa có phim trong lịch sử xem.' });
+  const records = readStored('vietstream-progress', {});
+  for (const movie of state.items) {
+    if (records[movie.id] && !records[movie.id].movie) records[movie.id].movie = movie;
+  }
+  writeStored('vietstream-progress', records);
+  renderPage(UI.ContinueShelf, { entries: historyEntries(), page: true, history: true, removeProgress });
 }
 
 function search(push = true) {
@@ -767,7 +773,7 @@ function refreshPlayerEpisodes() {
   const episode = videos[index];
   const label = document.getElementById('player-episode-title');
   label.textContent = episode
-    ? [episode.season && `Mùa ${episode.season}`, episode.title || (episode.episode && `Tập ${episode.episode}`)].filter(Boolean).join(' · ')
+    ? [new Set(videos.map(item => Number(item.season) || 1)).size > 1 && `Mùa ${episode.season || 1}`, episode.title || (episode.episode && `Tập ${episode.episode}`)].filter(Boolean).join(' · ')
     : '';
   document.getElementById('previous-episode').disabled = index < 1;
   document.getElementById('following-episode').disabled = index < 0 || index >= videos.length - 1;

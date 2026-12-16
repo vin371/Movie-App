@@ -390,7 +390,7 @@ test('a failing video CDN falls back to the original URL for the selected audio 
 });
 
 
-test('removing selected episodes keeps their saved positions and resumes the latest remaining episode', () => {
+test('permanently removing selected episodes resumes the latest remaining episode', () => {
   const f = fixture();
   f.run(`state.current = {id:'series', name:'Bộ phim', type:'series', videos:[
     {id:'ep1',title:'Tập 1'}, {id:'ep2',title:'Tập 2'}, {id:'ep3',title:'Tập 3'}
@@ -400,11 +400,11 @@ test('removing selected episodes keeps their saved positions and resumes the lat
   rememberEpisode('ep3', { position: 78, duration: 120 });
   result = removeProgress([], [{movieId:'series',episodeId:'ep3'}, {movieId:'series',episodeId:'ep2'}]);`);
   assert.equal(f.run('result.items[0].id'), 'ep1');
-  assert.equal(f.run('watchedEpisode().episodes.ep3.position'), 78);
-  assert.equal(f.run('result.undo()[0].id'), 'ep3');
+  assert.equal(f.run('watchedEpisode().episodes.ep3'), undefined);
+  assert.equal(f.run('historyEntries()[0].resumeEpisodes.length'), 1);
   f.run("removeProgress(['series']);");
   assert.equal(f.run('continueEntries().length'), 0);
-  assert.equal(f.run('watchedEpisode().episodes.ep2.position'), 65);
+  assert.equal(f.run('watchedEpisode()'), undefined);
 });
 
 test('bulk removal and undo of saved movies leaves watching progress intact', () => {

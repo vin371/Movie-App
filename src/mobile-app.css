@@ -891,3 +891,10 @@ button .icon { width: 18px; height: 18px; }
 @media (max-width: 720px) {
   .player-toolbar { grid-template-columns: 1fr 1fr; }
 }
+
+.player-back-row { position: relative; display: flex; align-items: center; min-height: 48px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.player-back-row .back { position: static; margin: 0; }
+.feed-placeholder { visibility: hidden; min-height: 32px; display: grid; place-items: center; background: transparent; color: var(--muted); font-size: 12px; }
+.feed-placeholder[data-loading="true"] { animation: reveal-feed-status 0s 450ms forwards; }
+.feed-end-horizontal .feed-placeholder { aspect-ratio: auto; }
+@keyframes reveal-feed-status { to { visibility: visible; } }
