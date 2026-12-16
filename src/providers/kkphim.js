@@ -53,6 +53,10 @@ class KKphimProvider extends BaseProvider {
       poster: mapImageUrl(item.poster_url, this.cfg.cdnImage),
       background: mapImageUrl(item.thumb_url, this.cfg.cdnImage),
       imdbId: item.imdb?.id || null,
+      genres: Array.isArray(item.category) ? item.category.map(entry => entry?.name).filter(Boolean) : undefined,
+      country: Array.isArray(item.country) ? item.country.map(entry => entry?.name).filter(Boolean) : undefined,
+      latestEpisode: item.episode_current,
+      status: item.status,
       quality: item.quality,
       lang: item.lang
     };
@@ -71,6 +75,10 @@ class KKphimProvider extends BaseProvider {
       background: it.background,
       releaseInfo: [it.quality, it.lang, it.year].filter(Boolean).join(' · ') || (it.year ? String(it.year) : undefined),
       year: it.year,
+      genres: it.genres,
+      country: it.country,
+      latestEpisode: it.type === 'series' ? it.latestEpisode : undefined,
+      status: it.status,
       imdbId: it.imdbId || undefined
     };
   }
@@ -140,6 +148,8 @@ class KKphimProvider extends BaseProvider {
         originalName: m.origin_name,
         alternateNames: Array.isArray(m.alternative_names) ? m.alternative_names : undefined,
         season: m.tmdb?.season || undefined,
+        latestEpisode: m.episode_current,
+        status: m.status,
         year: m.year,
         type: providerMovieType(m, 'movie', servers),
         quality: m.quality,

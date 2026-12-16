@@ -137,7 +137,8 @@ test('the shared shell puts categories in the header and offers no data transfer
   const html = UI.renderShell();
   assert.match(html, /<header[^>]*>[^]*class="desktop-nav"[^]*<\/header>/);
   assert.match(html, /data-view="library"/);
-  assert.match(html, /data-view="watched"/);
+  assert.match(html, /class="bottom-nav"[^]*data-view="series"[^]*data-view="search"[^]*data-view="resume"[^]*data-view="library"/);
+  assert.match(renderToStaticMarkup(require("react").createElement(UI.ContinueShelf, { entries: [], page: true })), /data-view="watched"/);
   assert.doesNotMatch(html, /sidebar|data-dialog|copy-data|restore-data|Sao lưu dữ liệu/);
 });
 
@@ -164,13 +165,13 @@ test('watched history works with existing episode records and displays newly pla
   assert.match(f.elements.get('app-content').innerHTML, /Phim mới[\s\S]*Phim cũ/);
 });
 
-test('mode must be selected before episodes become available; only selected version episodes appear', async () => {
+test('all episodes stay available before and after selecting an audio version', async () => {
   const f = fixture();
   f.run(`state.view='detail'; state.current={id:'show',type:'series',videos:[{id:'ep1'},{id:'ep2'}],audioVersions:[{name:'Vietsub',videos:[{id:'ep1'},{id:'ep2'}]},{name:'Lồng tiếng',videos:[{id:'ep1'}]}]}; state.audioModes=[]; state.selectedAudio='';`);
   await f.run('prepareAudioPicker(state.current)');
-  assert.doesNotMatch(f.elements.get('episode-browser').innerHTML, /class="episode-chip/);
+  assert.equal((f.elements.get('episode-browser').innerHTML.match(/class="episode-chip/g) || []).length, 2);
   f.run("selectAudio('Lồng tiếng')");
-  assert.equal((f.elements.get('episode-browser').innerHTML.match(/class="episode-chip/g)||[]).length, 1);
+  assert.equal((f.elements.get('episode-browser').innerHTML.match(/class="episode-chip/g)||[]).length, 2);
   assert.equal(f.run(`readStored('vietstream-audio:show',null).audio`), 'Lồng tiếng');
 });
 

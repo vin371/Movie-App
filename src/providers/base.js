@@ -155,6 +155,8 @@ class BaseProvider {
       alternateNames: d.alternateNames,
       year: d.year,
       season: d.season,
+      latestEpisode: d.latestEpisode,
+      status: d.status,
       poster: d.poster,
       posterShape: 'poster',
       background: d.background || d.poster,

@@ -3,7 +3,13 @@ const UI = require('./web-ui.jsx');
 const { render, unmountWithin } = require('./web-renderer');
 const app = document.getElementById('app-content');
 let pageKey = 0;
-const renderPage = (Component, props) => render(app, createElement(Component, { ...props, key: ++pageKey }));
+const renderPage = (Component, props) => {
+  render(app, createElement(Component, { ...props, key: ++pageKey }));
+  if (Component !== UI.Loading && state.restoreScroll) {
+    window.scrollTo(0, state.restoreScroll);
+    state.restoreScroll = 0;
+  }
+};
 const show = (target, Component, props) => render(target, createElement(Component, props));
 
 const api = async (path, options) => { const response = await fetch(path, options); if (!response.ok) throw Error(`API ${response.status}`); return response.json(); };
@@ -35,11 +41,31 @@ function writeStored(key, value) {
 function watchedEpisode() {
   return readStored('vietstream-progress', {})[state.current?.id];
 }
-function rememberEpisode(id) {
+function rememberEpisode(id, position) {
   const { id: movieId, name, type, poster, background, releaseInfo, year } = state.current;
-  const entries = Object.entries(readStored('vietstream-progress', {})).filter(([key]) => key !== movieId).slice(-199);
+  const history = readStored('vietstream-progress', {});
+  const previous = history[movieId];
+  const episodes = { ...previous?.episodes };
+  if (position) {
+    delete episodes[id];
+    episodes[id] = position;
+  }
+  const episode = episodeVideos().find(item => item.id === id);
   const movie = { id: movieId, name, type, poster, background, releaseInfo, year };
-  writeStored('vietstream-progress', Object.fromEntries([...entries, [movieId, { id, movie, updated: Date.now() }]]));
+  const record = {
+    id, movie, updated: Date.now(),
+    episodeTitle: episode?.title || (episode?.episode ? `Tập ${episode.episode}` : ''),
+    episodes: Object.fromEntries(Object.entries(episodes).slice(-200))
+  };
+  delete history[movieId];
+  writeStored('vietstream-progress', Object.fromEntries([...Object.entries(history).slice(-199), [movieId, record]]));
+}
+
+function continueEntries() {
+  return Object.values(readStored('vietstream-progress', {}))
+    .filter(entry => entry.movie?.id && !entry.dismissed && !entry.episodes?.[entry.id]?.completed)
+    .sort((a, b) => b.updated - a.updated)
+    .map(entry => ({ ...entry, ...entry.episodes?.[entry.id] }));
 }
 
 function hasEpisodePicker(movie) {
@@ -60,39 +86,58 @@ function playbackId(movie) {
   return movie.type === 'series' ? episodeVideos().find(video => video?.id)?.id || movie.id : movie.id;
 }
 
-function renderEpisodes(page) {
-  const target = document.getElementById('episode-browser');
+function renderEpisodes(page, player = false, requestedSeason) {
+  const target = document.getElementById(player ? 'player-episodes' : 'episode-browser');
   if (!target || !hasEpisodePicker(state.current)) return;
-  if (state.audioModes && !state.selectedAudio) {
-    show(target, UI.Notice, { message: 'Chọn chế độ ở trên để mở danh sách tập.' });
-    return;
-  }
-  const videos = episodeVideos().filter(video => video?.id);
-  if (!videos.length) {
-    show(target, UI.Notice, { message: 'Chưa có tập cho chế độ này.' });
-    return;
-  }
-  const last = watchedEpisode()?.id;
-  const selected = videos.findIndex(v => v.id === last);
+  const all = episodeVideos();
+  if (!all.length) return;
+  const progress = watchedEpisode();
+  const last = player ? state.episodeId : progress?.id;
+  const bySeason = video => Number(video.season) || 1;
+  const seasons = [...new Set(all.map(bySeason))];
+  const season = requestedSeason ?? bySeason(all.find(video => video.id === last) || all[0]);
+  const videos = all.filter(video => bySeason(video) === season);
+  const selected = videos.findIndex(video => video.id === last);
   const pages = Math.ceil(videos.length / 25);
   const currentPage = Math.max(0, Math.min(pages - 1, page ?? Math.floor(Math.max(0, selected) / 25)));
+  if (player) state.playerSeason = season;
+  else state.detailSeason = season;
   const onJump = event => {
     event.preventDefault();
     const input = event.currentTarget.elements['episode-number'];
-    if (!input.reportValidity()) return;
     const number = Number(input.value);
-    const episode = videos.find(video => Number(video.episode) === number) || videos[number - 1];
-    if (episode) streams(episode.id, true, true);
+    const episode = videos.find(video => Number(video.episode) === number) ||
+      (videos.every(video => !video.episode) ? videos[number - 1] : null);
+    if (!episode) {
+      input.setCustomValidity('Không có số tập này trong mùa đã chọn.');
+      input.reportValidity();
+      input.setCustomValidity('');
+      return;
+    }
+    if (player) switchPlayerEpisode(episode.id);
+    else streams(episode.id, true, true);
   };
-  show(target, UI.EpisodePicker, { videos, last, selected, pages, page: currentPage, onJump });
+  show(target, UI.EpisodePicker, {
+    videos, last, selected, pages, page: currentPage, onJump, player, seasons, season, progress: progress?.episodes,
+    onSeason: event => renderEpisodes(0, player, Number(event.target.value))
+  });
   const activeRange = target.querySelector('.episode-ranges [aria-pressed=true]');
   const ranges = activeRange?.parentElement;
   if (ranges) ranges.scrollLeft += activeRange.getBoundingClientRect().left - ranges.getBoundingClientRect().left - 4;
+  const episodeList = target.querySelector('.episode-list');
+  const activeEpisode = episodeList?.querySelector('[aria-current="true"]');
+  if (activeEpisode) episodeList.scrollTop = activeEpisode.offsetTop - episodeList.offsetTop;
 }
 
 function episodeVideos() {
-  const version = state.current?.audioVersions?.find(item => audioMode({name: item.name}) === state.selectedAudio);
-  return version?.videos || state.current?.videos || [];
+  const movie = state.current;
+  if (movie?.type !== 'series') return [];
+  const videos = new Map();
+  for (const video of [...(movie.videos || []), ...(movie.audioVersions || []).flatMap(version => version.videos || [])]) {
+    if (video?.id && !videos.has(video.id)) videos.set(video.id, video);
+  }
+  return [...videos.values()].sort((a, b) => ((Number(a.season) || 1) - (Number(b.season) || 1)) ||
+    ((Number(a.episode) || 0) - (Number(b.episode) || 0)));
 }
 
 async function prepareAudioPicker(movie, knownModes) {
@@ -141,7 +186,7 @@ function updateLibraryTab(items = saved()) {
   UI.publishLibrary(items);
   document.querySelectorAll('[data-library-count]').forEach(count => {
     count.hidden = !items.length;
-    count.textContent = items.length > 99 ? '99+' : String(items.length);
+    count.textContent = items.length > 99 ? '99+' : items.length ? String(items.length) : '';
     count.closest('button').setAttribute('aria-label', items.length ? `Tủ phim, ${items.length} phim đã lưu` : 'Tủ phim');
   });
 }
@@ -174,8 +219,10 @@ function releaseWakeLock() {
 
 function setView(view, push = true) {
   state.stopVoice?.();
+  if (push) state.restoreScroll = 0;
   if (view !== 'search') state.searchRequest?.abort();
   if (state.view === 'player') {
+    state.saveProgress?.();
     state.stopSource?.();
     state.stopSource = null;
     state.playbackCleanup?.();
@@ -185,14 +232,12 @@ function setView(view, push = true) {
     clearTimeout(state.lockTimer);
   }
   if (push && state.view && state.view !== view) {
-    state.history.push({ 
-      view: state.view, 
-      lastDetail: state.lastDetail ? { ...state.lastDetail } : null,
-      searchQuery: state.searchQuery,
-      searchResults: [...state.searchResults],
-      searchResultQuery: state.searchResultQuery,
-      searchSuggestion: state.searchSuggestion
-    });
+    state.history.push(viewSnapshot());
+    if (navigationId) {
+      browserViews.splice(browserIndex, Infinity, viewSnapshot());
+      browserIndex++;
+      window.history.pushState({ navigationId, index: browserIndex }, '');
+    }
   }
   state.view = view;
   const shell = document.getElementById('cpmv-shell');
@@ -206,12 +251,6 @@ function setView(view, push = true) {
     if (active) button.setAttribute('aria-current', view === state.activeTab ? 'page' : 'location');
     else button.removeAttribute('aria-current');
   });
-  const moreSelected = ['series', 'cinema', 'watched'].includes(state.activeTab);
-  document.querySelectorAll('nav [data-action="more"]').forEach(button => {
-    button.classList.toggle('active', moreSelected);
-    if (moreSelected) button.setAttribute('aria-current', 'location');
-    else button.removeAttribute('aria-current');
-  });
   window.scrollTo(0, 0);
 
   if (view === 'player') {
@@ -222,68 +261,78 @@ function setView(view, push = true) {
   return request;
 }
 
-function goBack() {
-  if (state.view === 'player') {
-    if (state.lastDetail) {
-      detail(state.lastDetail.type, state.lastDetail.id, false);
-      return;
-    }
-  }
-  if (state.view === 'streams') {
-    if (state.lastDetail) {
-      detail(state.lastDetail.type, state.lastDetail.id, false);
-      return;
-    }
-  }
+const navigationId = window.history?.pushState ? Date.now() : null;
+const browserViews = [];
+let browserIndex = 0;
 
-  const prev = state.history.pop();
-  if (!prev) {
-    home(false);
-    return;
-  }
+function viewSnapshot() {
+  return {
+    view: state.view,
+    lastDetail: state.lastDetail,
+    episode: state.episodeId,
+    scroll: window.scrollY || 0,
+    searchQuery: state.searchQuery,
+    searchResults: state.searchResults,
+    searchResultQuery: state.searchResultQuery,
+    searchSuggestion: state.searchSuggestion
+  };
+}
 
-  if (prev.view === 'search') {
-    state.searchQuery = prev.searchQuery ?? state.searchQuery;
-    state.searchResults = prev.searchResults || state.searchResults;
-    state.searchResultQuery = prev.searchResultQuery;
-    state.searchSuggestion = prev.searchSuggestion;
-    search(false);
-  } else if (prev.view === 'new') {
-    newest(false);
-  } else if (prev.view === 'series') {
-    series(false);
-  } else if (prev.view === 'cinema') {
-    cinema(false);
-  } else if (prev.view === 'watched') {
-    watched(false);
-  } else if (prev.view === 'library') {
-    library(false);
-  } else if (prev.view === 'detail' && prev.lastDetail) {
-    detail(prev.lastDetail.type, prev.lastDetail.id, false);
+function restoreView(previous = { view: 'home' }) {
+  state.restoreScroll = previous.scroll || 0;
+  if (previous.view === 'search') {
+    state.searchQuery = previous.searchQuery ?? '';
+    state.searchResults = previous.searchResults || [];
+    state.searchResultQuery = previous.searchResultQuery;
+    state.searchSuggestion = previous.searchSuggestion;
+  }
+  if (previous.lastDetail && ['detail', 'streams', 'player'].includes(previous.view)) {
+    const { type, id } = previous.lastDetail;
+    detail(type, id, false, previous.view === 'detail' ? null : previous.episode);
   } else {
-    home(false);
+    (views[previous.view] || home)(false);
   }
 }
 
+if (navigationId) {
+  window.history.replaceState({ navigationId, index: 0 }, '');
+  window.addEventListener('popstate', event => {
+    const next = event.state;
+    if (next?.navigationId !== navigationId) return;
+    browserViews[browserIndex] = viewSnapshot();
+    const previous = browserViews[next.index];
+    if (!previous) return;
+    browserIndex = next.index;
+    state.history = browserViews.slice(0, browserIndex);
+    restoreView(previous);
+  });
+}
+
+function goBack() {
+  const dialog = document.querySelector('.player-dialog[open]');
+  if (dialog?.open) {
+    dialog.close();
+    return;
+  }
+  if (navigationId && browserIndex > 0) {
+    window.history.back();
+    return;
+  }
+  restoreView(state.history.pop());
+}
+
 window.handleAndroidBack = function() {
-  const more = document.getElementById('more-dialog');
-  if (more?.open) {
-    more.close();
-    return true;
-  }
-  if (state.view === 'home' && state.history.length === 0) {
-    return false;
-  }
+  if (state.view === 'home' && state.history.length === 0) return false;
   goBack();
   return true;
 };
 
-const catalog = async (type, id) => { 
-  try { 
-    return (await api(`/catalog/${type}/${id}.json`)).metas || []; 
-  } catch { 
-    return []; 
-  } 
+const catalog = async (type, id, skip = 0) => {
+  try {
+    return (await api(`/catalog/${type}/${id}.json?skip=${skip}`)).metas || [];
+  } catch {
+    return [];
+  }
 };
 
 async function home(push = true) {
@@ -301,8 +350,19 @@ async function home(push = true) {
     renderPage(UI.PageError, { message: 'Hiện chưa tải được danh sách phim.' });
     return;
   }
-  const films = [...new Map(state.items.map(film => [film.id, film])).values()].slice(0, 5);
-  renderPage(UI.Home, { films, featured, movies: other, shows: seriesList, cinema });
+  renderPage(UI.Home, {
+    movie: [...state.items].find(item => item.background) || state.items[0],
+    featured, movies: other, shows: seriesList, cinema, entries: continueEntries().slice(0, 8)
+  });
+}
+
+async function movies(push = true) {
+  const request = setView('movies', push);
+  status('Đang tải phim lẻ…');
+  const items = await catalog('movie', 'kkphim-phim-le');
+  if (request !== state.viewRequest) return;
+  state.items = items;
+  renderPage(UI.CatalogPage, { title: 'Phim lẻ', items, empty: 'Chưa tải được phim lẻ.' });
 }
 
 async function newest(push = true) {
@@ -314,25 +374,80 @@ async function newest(push = true) {
   renderPage(UI.CatalogPage, { title: 'Phim mới', items, subtitle: 'Phim lẻ mới cập nhật', empty: 'Chưa tải được phim mới.' });
 }
 
-async function series(push = true) {
-  const request = setView('series', push);
-  status('Đang tải phim bộ…');
-  try {
-    const items = await catalog('series', 'kkphim-phim-bo');
-    if (request !== state.viewRequest) return;
-    state.items = items;
-    renderPage(UI.CatalogPage, { title: 'Phim bộ', items, subtitle: items.length ? items.length + ' phim' : '', empty: 'Chưa có phim bộ từ nguồn hiện tại.' });
-  } catch (e) {
-    error(e);
-  }
+const followed = () => readStored('vietstream-following', []);
+const seriesFilters = {};
+
+function mergeFollowed(items, tracked) {
+  const byId = new Map(tracked.map(item => [item.id, item]));
+  const catalog = items.map(item => ({ ...byId.get(item.id), ...item }));
+  const known = new Set(catalog.map(item => item.id));
+  return [...catalog, ...tracked.filter(item => !known.has(item.id))];
 }
 
-function library(push = true) {
-  setView('library', push);
+function renderSeries() {
+  const tracked = followed();
+  state.items = mergeFollowed(state.seriesItems, tracked);
+  renderPage(UI.SeriesPage, {
+    items: state.items, filters: seriesFilters, updateFilters: filters => Object.assign(seriesFilters, filters),
+    following: new Set(tracked.map(item => item.id)), more: state.seriesMore
+  });
+}
+
+async function series(push = true) {
+  const request = setView('series', push);
+  if (state.seriesItems) {
+    renderSeries();
+    return;
+  }
+  status('Đang tải phim bộ…');
+  const items = await catalog('series', 'kkphim-phim-bo');
+  if (request !== state.viewRequest) return;
+  state.seriesItems = items;
+  state.seriesMore = items.length > 0;
+  state.seriesOffset = 20;
+  renderSeries();
+}
+
+async function moreSeries(button) {
+  button.disabled = true;
+  const request = state.viewRequest;
+  const items = await catalog('series', 'kkphim-phim-bo', state.seriesOffset);
+  if (request !== state.viewRequest) return;
+  const fresh = items.filter(item => !state.seriesItems.some(existing => existing.id === item.id));
+  state.seriesItems.push(...fresh);
+  state.seriesOffset += 20;
+  state.seriesMore = fresh.length > 0;
+  const scroll = window.scrollY;
+  renderSeries();
+  window.scrollTo(0, scroll);
+}
+
+async function library(push = true) {
+  const request = setView('library', push);
   const items = saved();
-  renderPage(UI.CatalogPage, { title: 'Tủ phim', items, local: true,
-    subtitle: items.length ? items.length + ' phim đã lưu' : 'Phim lưu trên thiết bị này.',
-    empty: 'Tủ phim còn trống. Mở chi tiết phim và chọn “Lưu vào tủ phim”.' });
+  const tracked = followed();
+  state.items = [...items, ...tracked];
+  renderPage(UI.LibraryPage, { items, following: tracked });
+  if (!tracked.length) return;
+  const fresh = await Promise.all(tracked.slice(-12).map(async movie => {
+    try {
+      return (await api(`/meta/series/${encodeURIComponent(movie.id)}.json?web=1`)).meta;
+    } catch { return null; }
+  }));
+  if (request !== state.viewRequest) return;
+  const latest = new Map(fresh.filter(Boolean).map(item => [item.id, item]));
+  const updated = followed().map(item => {
+    const meta = latest.get(item.id);
+    return meta ? { ...item, latestEpisode: meta.latestEpisode || item.latestEpisode } : item;
+  });
+  writeStored('vietstream-following', updated);
+  state.items = [...items, ...updated];
+  show(app, UI.LibraryPage, { items, following: updated, key: pageKey });
+}
+
+function resume(push = true) {
+  setView('resume', push);
+  renderPage(UI.ContinueShelf, { entries: continueEntries(), page: true });
 }
 
 async function cinema(push = true) {
@@ -500,8 +615,8 @@ async function runSearch(query) {
   }
 }
 
-async function detail(type, id, push = true) {
-  const request = setView('detail', push);
+async function detail(type, id, push = true, resumeId = null) {
+  const request = resumeId && state.view !== 'detail' && !push ? ++state.viewRequest : setView('detail', push);
   status('Đang tải chi tiết phim...');
   try {
     const { meta: m } = await api(`/meta/${type}/${encodeURIComponent(id)}.json?web=1`);
@@ -512,7 +627,15 @@ async function detail(type, id, push = true) {
     state.selectedAudio = '';
     state.lastDetail = { type: m.type, id };
     const showEpisodes = hasEpisodePicker(m);
-    renderPage(UI.MovieDetail, { movie: m, showEpisodes });
+    const progress = watchedEpisode();
+    const last = episodeVideos().find(video => video.id === progress?.id);
+    const resumeTitle = progress && !progress.episodes?.[progress.id]?.completed
+      ? (last ? `Xem tiếp ${last.title || `tập ${last.episode}`}` : 'Xem tiếp') : '';
+    if (resumeId) {
+      await streams(resumeId === true ? progress?.id || playbackId(m) : resumeId, push && state.view !== 'detail', true);
+      return;
+    }
+    renderPage(UI.MovieDetail, { movie: m, showEpisodes, resumeTitle, following: followed().some(item => item.id === m.id) });
     show(document.getElementById('movie-facts'), UI.MovieFacts, { movie: m });
     if (showEpisodes) renderEpisodes();
     prepareAudioPicker(m);
@@ -551,7 +674,7 @@ function rememberSource(source) {
 async function streams(id, push = true, autoPlay = false, knownSources) {
   const request = state.streamRequest = (state.streamRequest || 0) + 1;
   const m = state.current;
-  if (!m) return;
+  if (!m || !id) return;
   setView('streams', push);
   state.episodeId = id;
   status('Đang tìm nguồn phát…');
@@ -559,24 +682,27 @@ async function streams(id, push = true, autoPlay = false, knownSources) {
     const hasRoute = () => state.view === 'streams' && state.current === m && state.episodeId === id && request === state.streamRequest;
     const available = knownSources || (await getStreams(m, id)).streams;
     if (!hasRoute()) return;
-    const usable = (available || []).filter(source => source.url || source.externalUrl);
+    let usable = (available || []).filter(source => source.url || source.externalUrl);
     let list = state.selectedAudio ? usable.filter(source => audioMode(source) === state.selectedAudio) : usable;
     if (!list.length && m.type === 'movie' && !knownSources) {
       const result = await getStreams(m, id, true);
       if (!hasRoute()) return;
-      list = (result.streams || []).filter(source => (source.url || source.externalUrl)
-        && (!state.selectedAudio || audioMode(source) === state.selectedAudio));
+      usable = (result.streams || []).filter(source => source.url || source.externalUrl);
+      list = state.selectedAudio ? usable.filter(source => audioMode(source) === state.selectedAudio) : usable;
     }
-    state.streams = list || [];
+    const needsChoice = !list.length && usable.length > 0;
+    if (needsChoice) list = usable;
+    state.streams = list;
+    state.availableStreams = usable;
     const preference = readStored(`vietstream-audio:${m.id}`, null);
     const modes = [...new Set(state.streams.map(audioMode))];
     const preferred = preferredStream(list, state.selectedAudio ? { ...preference, audio: state.selectedAudio } : preference)
       || (modes.length === 1 ? preferredStream(list, { audio: modes[0] }) : null);
-    if (autoPlay && preferred) {
+    if (autoPlay && preferred && !needsChoice) {
       play(list.indexOf(preferred), false);
       return;
     }
-    renderPage(UI.SourcesPage, { name: m.name, modes, selected: state.selectedAudio, retryId: id,
+    renderPage(UI.SourcesPage, { name: m.name, modes, selected: needsChoice ? '' : state.selectedAudio, retryId: id,
       sources: list.map(source => ({ name: source.name, title: source.title, audio: audioMode(source) })) });
   } catch (e) {
     if (state.view !== 'streams' || request !== state.streamRequest) return;
@@ -584,28 +710,73 @@ async function streams(id, push = true, autoPlay = false, knownSources) {
   }
 }
 
-function play(index, push = true) {
+function play(index) {
   const source = state.streams[index];
   if (!source) return;
-  setView('player', push);
-  renderPage(UI.PlayerPage, { title: state.current?.name, source: source.name || source.title });
+  setView('player', false);
+  const series = hasEpisodePicker(state.current);
+  renderPage(UI.PlayerPage, { title: state.current?.name, source: source.name || source.title, series });
   const wrap = document.getElementById('player-wrap');
-  const statusEl = document.getElementById('player-status');
-  // Xử lý chạm vào video để hiện nút khóa và tự mờ đi sau 3.5 giây
   const showControlsTemporarily = () => {
     wrap.classList.add('show-lock');
     clearTimeout(state.lockTimer);
-    state.lockTimer = setTimeout(() => {
-      wrap.classList.remove('show-lock');
-    }, 3500);
+    state.lockTimer = setTimeout(() => wrap.classList.remove('show-lock'), 3500);
   };
-
   wrap.addEventListener('click', showControlsTemporarily);
   wrap.addEventListener('touchstart', showControlsTemporarily, { passive: true });
+  const dialog = document.getElementById('episode-dialog');
+  dialog?.addEventListener('close', () => {
+    const episodes = document.getElementById('player-episodes');
+    if (episodes && dialog.contains(episodes)) document.getElementById('player-sidebar')?.append(episodes);
+  });
+  const choices = [...new Set([...(state.availableStreams || []), ...state.streams])];
+  startPlayerSource(state.episodeId, choices, source);
+}
+
+function refreshPlayerEpisodes() {
+  if (!hasEpisodePicker(state.current)) return;
+  const videos = episodeVideos();
+  const index = videos.findIndex(video => video.id === state.episodeId);
+  const episode = videos[index];
+  const label = document.getElementById('player-episode-title');
+  label.textContent = episode
+    ? [episode.season && `Mùa ${episode.season}`, episode.title || (episode.episode && `Tập ${episode.episode}`)].filter(Boolean).join(' · ')
+    : '';
+  document.getElementById('previous-episode').disabled = index < 1;
+  document.getElementById('following-episode').disabled = index < 0 || index >= videos.length - 1;
+  renderEpisodes(undefined, true);
+}
+
+function startPlayerSource(id, sources, source) {
+  const wrap = document.getElementById('player-wrap');
+  const status = document.getElementById('player-status');
+  const oldVideo = wrap.querySelector('video');
+  const oldFrame = wrap.querySelector('iframe');
+  state.saveProgress?.();
+  state.stopSource?.();
+  state.stopSource = null;
+  state.playbackCleanup?.();
+  state.playbackCleanup = null;
+  const nextPanel = wrap.querySelector('.next-episode');
+  if (nextPanel) {
+    unmountWithin(nextPanel);
+    nextPanel.remove();
+  }
+  oldFrame?.remove();
+
+  state.episodeId = id;
+  state.streams = sources;
+  state.activeSource = source;
+  state.selectedAudio = audioMode(source);
+  refreshPlayerEpisodes();
+  status.hidden = true;
+  document.getElementById('player-source').textContent = source.name || source.title || 'Nguồn phát';
+  for (const control of ['player-start', 'player-retry', 'player-external']) document.getElementById(control).hidden = true;
 
   if (source.externalUrl) {
+    oldVideo?.remove();
     rememberSource(source);
-    rememberEpisode(state.episodeId || state.current.id);
+    rememberEpisode(id);
     const frame = document.createElement('iframe');
     frame.title = 'Trình phát phim';
     frame.allow = 'autoplay; fullscreen; picture-in-picture';
@@ -615,24 +786,59 @@ function play(index, push = true) {
     const link = document.getElementById('player-external');
     link.href = source.externalUrl;
     link.hidden = false;
-    statusEl.textContent = 'Nếu video không hiện trong app, hãy mở nguồn trong trình duyệt.';
-    statusEl.hidden = false;
-    return;
-  }
-  if (!source.url) {
-    statusEl.hidden = false;
-    statusEl.textContent = 'Nguồn này không có liên kết phát.';
+    status.textContent = 'Nếu video không hiện trong app, hãy mở nguồn trong trình duyệt.';
+    status.hidden = false;
     return;
   }
 
-  const video = document.createElement('video');
-  video.controls = true;
-  video.autoplay = true;
-  video.playsInline = true;
-  wrap.append(video);
+  const video = oldVideo || document.createElement('video');
+  if (!oldVideo) {
+    video.controls = true;
+    video.autoplay = true;
+    video.playsInline = true;
+    wrap.append(video);
+  }
   setupNextEpisode(video, wrap);
+  loadVideoSource(video, source, status);
+}
 
-  loadVideoSource(video, source, statusEl);
+function showPlayerSources(id, sources, message) {
+  const dialog = document.getElementById('source-dialog');
+  state.sourceChoices = { id, sources };
+  const selected = id === state.episodeId ? sources.indexOf(state.activeSource) : -1;
+  show(document.getElementById('player-source-options'), UI.PlayerSources, {
+    sources: sources.map(source => ({ name: source.name, audio: audioMode(source) })), selected, message
+  });
+  if (!dialog.open) dialog.showModal();
+}
+
+async function switchPlayerEpisode(id) {
+  if (!id || id === state.episodeId) return;
+  const movie = state.current;
+  const request = state.streamRequest = (state.streamRequest || 0) + 1;
+  const status = document.getElementById('player-status');
+  const current = () => state.view === 'player' && state.current === movie && request === state.streamRequest;
+  status.hidden = false;
+  status.textContent = 'Đang tìm nguồn phát cho tập đã chọn…';
+  try {
+    const result = await getStreams(movie, id);
+    if (!current()) return;
+    const sources = (result.streams || []).filter(source => source.url || source.externalUrl);
+    const preference = state.activeSource
+      ? { audio: audioMode(state.activeSource), name: state.activeSource.name }
+      : state.audioPreference;
+    const source = preferredStream(sources, preference);
+    if (source) {
+      startPlayerSource(id, sources, source);
+      return;
+    }
+    status.hidden = true;
+    const episodeDialog = document.getElementById('episode-dialog');
+    if (episodeDialog?.open) episodeDialog.close();
+    showPlayerSources(id, sources, sources.length ? 'Tập này cần chọn phiên bản khác.' : 'Tập này chưa có nguồn phát.');
+  } catch {
+    if (current()) status.textContent = 'Chưa tải được nguồn của tập này. Hãy chọn lại để thử.';
+  }
 }
 
 let hlsScript;
@@ -670,6 +876,8 @@ function loadVideoSource(video, preferred, statusEl) {
     return [...attempts, source];
   }
   const sources = [preferred, ...state.streams].flatMap(attemptsFor);
+  const episodeId = state.episodeId || state.current?.id;
+  const episodeProgress = () => watchedEpisode()?.episodes?.[episodeId];
   const sourceLabel = document.getElementById('player-source');
   const startButton = document.getElementById('player-start');
   const retryButton = document.getElementById('player-retry');
@@ -690,6 +898,7 @@ function loadVideoSource(video, preferred, statusEl) {
   state.stopSource = () => {
     stopped = true;
     stopAttempt?.();
+    state.saveProgress = null;
     startButton.hidden = true;
     startButton.onclick = null;
   };
@@ -729,6 +938,25 @@ function loadVideoSource(video, preferred, statusEl) {
     let timeout;
     let recoveredMedia = false;
     let recorded = false;
+    let lastSaved = 0;
+    const resume = episodeProgress();
+    function restoreProgress() {
+      if (!resume?.completed && resume?.position > 0 && resume.position < video.duration - 2) {
+        video.currentTime = resume.position;
+      }
+    }
+    function saveProgress(force = true) {
+      if (!recorded || !Number.isFinite(video.duration) || video.duration <= 0 || !Number.isFinite(video.currentTime)) return;
+      if (!force && Date.now() - lastSaved < 5000) return;
+      const previous = episodeProgress();
+      if (video.currentTime === 0 && previous?.position > 0) return;
+      lastSaved = Date.now();
+      rememberEpisode(episodeId, {
+        position: video.currentTime, duration: video.duration, completed: Boolean(video.ended)
+      });
+    }
+    const tick = () => saveProgress(false);
+    const flush = () => saveProgress();
     const isCurrent = () => active && isCurrentPlayer();
     const path = source.url.split(/[?#]/)[0];
     const direct = /.(?:mp4|m4v|webm|mov|ogv|mp3|m4a|wav|ogg|aac)$/i.test(path);
@@ -773,13 +1001,14 @@ function loadVideoSource(video, preferred, statusEl) {
       notice('');
       if (!recorded) {
         recorded = true;
+        state.activeSource = source;
         rememberSource(source);
-        rememberEpisode(state.episodeId || state.current.id);
+        rememberEpisode(episodeId);
       }
     }
 
     function mediaError() {
-      if (video.error) fail();
+      if (video.error) { flush(); fail(); }
     }
 
     function waiting() {
@@ -796,6 +1025,11 @@ function loadVideoSource(video, preferred, statusEl) {
       video.removeEventListener('error', mediaError);
       video.removeEventListener('waiting', waiting);
       video.removeEventListener('pause', clearWatchdog);
+      video.removeEventListener('loadedmetadata', restoreProgress);
+      video.removeEventListener('timeupdate', tick);
+      video.removeEventListener('seeked', flush);
+      video.removeEventListener('pause', flush);
+      video.removeEventListener('ended', flush);
       hls?.destroy();
       video.pause();
       video.removeAttribute('src');
@@ -808,6 +1042,12 @@ function loadVideoSource(video, preferred, statusEl) {
     video.addEventListener('error', mediaError);
     video.addEventListener('waiting', waiting);
     video.addEventListener('pause', clearWatchdog);
+    video.addEventListener('loadedmetadata', restoreProgress, { once: true });
+    video.addEventListener('timeupdate', tick);
+    video.addEventListener('seeked', flush);
+    video.addEventListener('pause', flush);
+    video.addEventListener('ended', flush);
+    state.saveProgress = flush;
     watchForTimeout();
 
     function nativePlayback() {
@@ -861,6 +1101,7 @@ async function advanceNextEpisode(next, video, wrap, panel, retry) {
     if (!source) throw Error('Chưa có nguồn phát trực tiếp. Bạn có thể thử lại hoặc chọn nguồn khác.');
     // Keep the same video element and fullscreen container across episodes.
     // Rebuilding either would close Android WebView's native fullscreen player.
+    state.saveProgress?.();
     state.stopSource?.();
     state.stopSource = null;
     state.playbackCleanup?.();
@@ -869,6 +1110,7 @@ async function advanceNextEpisode(next, video, wrap, panel, retry) {
     panel.remove();
     state.episodeId = next.id;
     state.streams = result.streams || [];
+    refreshPlayerEpisodes();
     setupNextEpisode(video, wrap);
     const statusEl = document.getElementById('player-status');
     statusEl.hidden = true;
@@ -957,24 +1199,45 @@ function toggleLibrary(id) {
   updateLibraryTab(list);
 }
 
+const views = { home, new: newest, movies, series, cinema, watched, resume, search, library };
+
 document.addEventListener('click', event => {
-  const more = document.getElementById('more-dialog');
-  if (event.target === more) {
-    more.close();
+  if (event.target.matches?.('.player-dialog')) {
+    event.target.close();
     return;
   }
   const button = event.target.closest('[data-action],[data-view]');
   if (!button) return;
   const { action, view, id, type, index } = button.dataset;
-  if (view) {
+  if (view && views[view]) {
     event.preventDefault();
-    if (more?.open) more.close();
-    ({ home, new: newest, series, cinema, watched, search, library })[view]();
+    views[view]();
     return;
   }
   if (action === 'detail') detail(type, id);
-  else if (action === 'more') more.showModal();
-  else if (action === 'close-more') more.close();
+  else if (action === 'resume') detail(type || 'movie', id, true, true);
+  else if (action === 'dismiss-resume') {
+    const history = readStored('vietstream-progress', {});
+    if (history[id]) {
+      history[id].dismissed = true;
+      writeStored('vietstream-progress', history);
+      resume(false);
+    }
+  }
+  else if (action === 'start-detail') {
+    const progress = watchedEpisode();
+    const id = progress && !progress.episodes?.[progress.id]?.completed ? progress.id : playbackId(state.current);
+    streams(id, true, true);
+  }
+  else if (action === 'series-more') moreSeries(button);
+  else if (action === 'follow-toggle') {
+    const movie = state.current;
+    const list = followed();
+    const exists = list.some(item => item.id === id);
+    writeStored('vietstream-following', exists ? list.filter(item => item.id !== id) : [...list, movie]);
+    button.textContent = exists ? 'Theo dõi' : 'Đang theo dõi';
+    button.setAttribute('aria-pressed', String(!exists));
+  }
   else if (action === 'voice-search') startVoiceSearch(button);
   else if (action === 'audio-pick') selectAudio(button.dataset.mode);
   else if (action === 'rail') {
@@ -993,12 +1256,41 @@ document.addEventListener('click', event => {
     button.setAttribute('aria-expanded', String(!panel.hidden));
   }
   else if (action === 'episode-range') {
-    renderEpisodes(Number(index));
+    renderEpisodes(Number(index), false, state.detailSeason);
     document.querySelector('.episode-ranges [aria-pressed=true]')?.focus({preventScroll:true});
   }
   else if (action === 'streams') streams(id, true, true);
   else if (action === 'play') play(Number(index));
-  else if (action === 'player-retry') streams(state.episodeId, false, true);
+  else if (action === 'player-episode') {
+    if (document.getElementById('episode-dialog')?.open) document.getElementById('episode-dialog').close();
+    switchPlayerEpisode(id);
+  }
+  else if (action === 'player-range') {
+    renderEpisodes(Number(index), true, state.playerSeason);
+    document.querySelector('#player-episodes .episode-ranges [aria-pressed=true]')?.focus({ preventScroll: true });
+  }
+  else if (action === 'player-neighbor') {
+    const videos = episodeVideos();
+    const current = videos.findIndex(episode => episode.id === state.episodeId);
+    if (current >= 0) switchPlayerEpisode(videos[current + Number(index)]?.id);
+  }
+  else if (action === 'open-episodes') {
+    const dialog = document.getElementById('episode-dialog');
+    dialog.append(document.getElementById('player-episodes'));
+    dialog.showModal();
+    renderEpisodes(undefined, true);
+  }
+  else if (action === 'open-sources') showPlayerSources(state.episodeId, state.streams);
+  else if (action === 'close-player-dialog') button.closest('dialog').close();
+  else if (action === 'player-source') {
+    const { id, sources } = state.sourceChoices;
+    const source = sources[Number(index)];
+    if (!source) return;
+    state.streamRequest++;
+    button.closest('dialog').close();
+    startPlayerSource(id, sources, source);
+  }
+  else if (action === 'player-retry' && state.activeSource) startPlayerSource(state.episodeId, state.streams, state.activeSource);
   else if (action === 'audio-filter') {
     document.querySelectorAll('[data-action="audio-filter"]').forEach(filter => {
       filter.setAttribute('aria-pressed', String(filter === button));
@@ -1008,15 +1300,7 @@ document.addEventListener('click', event => {
   else if (action === 'audio-retry') prepareAudioPicker(state.current);
   else if (action === 'library-toggle') toggleLibrary(id);
   else if (action === 'overlay-lock') toggleOverlayLock();
-  else if (action === 'detail-back') {
-    if (state.lastDetail) detail(state.lastDetail.type, state.lastDetail.id, false);
-    else goBack();
-  }
-  else if (action === 'streams-back') {
-    if (state.lastDetail) streams(state.episodeId || state.lastDetail.id, false, false, state.streams);
-    else goBack();
-  }
-  else if (action === 'back') goBack();
+  else if (action === 'detail-back' || action === 'back') goBack();
   else if (action === 'home') {
     event.preventDefault();
     home();
@@ -1033,6 +1317,7 @@ if (headerSearch) headerSearch.onsubmit = event => {
 };
 
 updateLibraryTab();
+window.addEventListener?.('pagehide', () => state.saveProgress?.());
 const initialQuery = window.location?.search && new URLSearchParams(window.location.search).get('q');
 if (initialQuery?.trim()) {
   state.searchQuery = initialQuery.trim().slice(0, 160);
