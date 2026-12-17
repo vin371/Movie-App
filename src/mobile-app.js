@@ -160,6 +160,7 @@ function renderEpisodes(page, player = false, requestedSeason) {
   };
   show(target, UI.EpisodePicker, {
     videos, last, pages, page: currentPage, onJump, player, seasons, season, progress: progress?.episodes,
+    artwork: state.current.background || state.current.poster,
     audioModes: state.audioModes, selectedAudio: state.selectedAudio, audioError: state.audioError, onAudio: selectAudio,
     onSeason: event => renderEpisodes(0, player, Number(event.target.value))
   });
@@ -982,9 +983,23 @@ function loadVideoSource(video, preferred, statusEl) {
       const previous = episodeProgress();
       if (video.currentTime === 0 && previous?.position > 0) return;
       lastSaved = Date.now();
-      rememberEpisode(episodeId, {
+      const progress = {
         position: video.currentTime, duration: video.duration, completed: Boolean(video.ended)
-      });
+      };
+      rememberEpisode(episodeId, progress);
+      const row = document.getElementById('player-episodes')?.querySelector('.episode-chip[aria-current="true"]');
+      if (row?.dataset.id !== episodeId) return;
+      const label = row.querySelector('.episode-watch-label');
+      const bar = row.querySelector('.episode-watch-bar');
+      if (label) {
+        label.textContent = UI.episodeWatchLabel(label.dataset.runtime, progress);
+        label.hidden = !label.textContent;
+      }
+      if (bar) {
+        bar.max = progress.duration;
+        bar.value = progress.completed ? progress.duration : progress.position;
+        bar.hidden = !bar.value;
+      }
     }
     const tick = () => saveProgress(false);
     const flush = () => saveProgress();

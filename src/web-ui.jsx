@@ -577,12 +577,15 @@ export function Notice({ message }) {
 }
 
 export function EpisodePicker({
-  videos, last, pages, page, onJump, player, seasons, season, onSeason, progress, audioModes, selectedAudio, audioError, onAudio
+  videos, last, pages, page, onJump, player, seasons, season, onSeason, progress, audioModes, selectedAudio, audioError, onAudio, artwork
 }) {
   const start = page * 25;
   return <div className={player ? 'episode-panel' : 'detail-episode-panel'}>
     <div className="episode-heading" tabIndex={-1}>
-      <h2>{player ? 'Danh sách tập' : 'Tập phim'}</h2>
+      <div className="episode-heading-copy">
+        <h2>{player ? 'Danh sách tập' : 'Tập phim'}</h2>
+        <small>{videos.length} tập</small>
+      </div>
       <div className="episode-settings">
         {seasons.length > 1 ? <select value={season} onChange={onSeason} aria-label="Mùa phim">
           {seasons.map(value => <option key={value} value={value}>Mùa {value}</option>)}
@@ -609,18 +612,38 @@ export function EpisodePicker({
       const saved = progress?.[video.id];
       const number = video.episode || String(video.title || '').match(/\d+/)?.[0] || start + index + 1;
       const title = video.title && !/^(?:tập|ep\.?)[\s.]*\d+$/i.test(video.title.trim()) ? video.title : `Tập ${number}`;
-      const thumbnail = video.thumbnail || video.thumb;
+      const metadata = episodeWatchLabel(video.runtime, saved);
       return <Pressable key={video.id} className={`episode-chip${active ? ' is-current' : ''}`} data-action={player ? 'player-episode' : 'streams'} data-id={video.id} aria-current={active || undefined}>
-        {!player && thumbnail && <Poster src={thumbnail} className="episode-thumb" lazy />}
+        <EpisodeArt key={artwork} artwork={artwork} number={number} progress={saved} live={player && active} />
         <span className="episode-row-main"><strong>{title}</strong>
-          {video.runtime && <small>{video.runtime}</small>}
-          {(active || saved) && <small>{player && active ? 'Đang phát' : saved?.completed ? 'Đã xem' : 'Xem dở'}</small>}
-          {saved && !saved.completed && <Progress entry={saved} />}
+          <span className="episode-meta-row">
+            <small className="episode-watch-label" data-runtime={video.runtime} hidden={!metadata}>{metadata}</small>
+            {player && active && <small className="episode-playing">Đang phát</small>}
+          </span>
         </span>
-        {!player && <Icon name="next" />}
       </Pressable>;
     })}</div>
   </div>;
+}
+
+export function episodeWatchLabel(runtime, progress) {
+  const duration = progress?.duration;
+  const knownDuration = Number.isFinite(duration) && duration > 0;
+  const length = runtime || (knownDuration ? `${Math.max(1, Math.round(duration / 60))} phút` : '');
+  const status = progress?.completed ? 'Đã xem' : knownDuration && progress.position > 0
+    ? `${Math.min(99, Math.floor(progress.position * 100 / duration))}%` : '';
+  return [length, status].filter(Boolean).join(' · ');
+}
+
+function EpisodeArt({ artwork, number, progress, live }) {
+  const [failed, setFailed] = useState(false);
+  const duration = progress?.duration > 0 ? progress.duration : 1;
+  const position = progress?.completed ? duration : progress?.position || 0;
+  return <span className="episode-art">
+    <span className="episode-number" aria-hidden="true">{String(number).padStart(2, '0')}</span>
+    {artwork && !failed && <img className="episode-thumb" src={artwork} alt="" loading="lazy" onError={() => setFailed(true)} />}
+    {(live || position > 0) && <progress className="episode-watch-bar" max={duration} value={position} hidden={!position} aria-label="Tiến độ xem" />}
+  </span>;
 }
 
 export function AudioError() {
@@ -671,12 +694,13 @@ export function LockLabel({ locked }) {
 }
 
 export function PlayerPage({ title, source, series }) {
-  return <div className="page player-page">
-    <div className="player-back-row"><Button className="back" data-action="back"><Icon name="back" />Quay lại</Button></div>
-    <div className="player-heading">
+  const heading = <div className="player-heading">
       <div><h1 className="page-title">{title}</h1><p className="page-subtitle" id="player-episode-title" hidden={!series} /></div>
       <p className="page-subtitle" id="player-source">{source}</p>
-    </div>
+    </div>;
+  return <div className={`page player-page${series ? ' series-player-page' : ''}`}>
+    <div className="player-back-row"><Button className="back" data-action="back"><Icon name="back" />Quay lại</Button></div>
+    {!series && heading}
     <div className={`player-layout${series ? ' with-episodes' : ''}`}>
       <div className="player-main">
         <div className="player-wrap" id="player-wrap">
@@ -685,12 +709,13 @@ export function PlayerPage({ title, source, series }) {
             <span className="inline-content" id="lock-label"><LockLabel /></span>
           </Pressable>
         </div>
+        {series && heading}
         <div className="player-toolbar">
           {series && <>
             <Button className="secondary" id="previous-episode" data-action="player-neighbor" data-index="-1"><Icon name="prev" />Tập trước</Button>
             <Button className="secondary" id="following-episode" data-action="player-neighbor" data-index="1">Tập sau<Icon name="next" /></Button>
           </>}
-          <Button className="secondary player-source-button" data-action="open-sources" aria-haspopup="dialog"><Icon name="audio" />Phiên bản / Nguồn phát</Button>
+          <Button className="secondary player-source-button" data-action="open-sources" aria-haspopup="dialog" aria-label="Phiên bản và nguồn phát"><Icon name="audio" />{series ? 'Nguồn phát' : 'Phiên bản / Nguồn phát'}</Button>
         </div>
         <p className="notice" id="player-status" role="status" hidden />
         <div className="actions player-actions">
