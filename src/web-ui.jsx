@@ -538,13 +538,18 @@ export function MovieFacts({ movie, extra = {} }) {
   return <><h2>Thông tin phim</h2><dl>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></>;
 }
 
+function PageBack() {
+  return <div className="page-back-row"><Button className="back" data-action="back"><Icon name="back" />Quay lại</Button></div>;
+}
+
 export function MovieDetail({ movie, showEpisodes, resumeTitle, following }) {
   const artwork = movie.background || movie.poster;
   return <div className="detail-page">
+    <PageBack />
     <section className="detail-hero" aria-label={movie.name}>
       {artwork && <img className="detail-hero-image" src={artwork} alt="" />}
       <div className="detail-hero-inner">
-        <Pressable className="detail-back" data-action="back" aria-label="Quay lại"><Icon name="back" /></Pressable>
+
         <div className="detail-intro">
           <h1>{movie.name}</h1>
           <div className="meta-line">
@@ -699,7 +704,7 @@ export function PlayerPage({ title, source, series }) {
       <p className="page-subtitle" id="player-source">{source}</p>
     </div>;
   return <div className={`page player-page${series ? ' series-player-page' : ''}`}>
-    <div className="player-back-row"><Button className="back" data-action="back"><Icon name="back" />Quay lại</Button></div>
+    <PageBack />
     {!series && heading}
     <div className={`player-layout${series ? ' with-episodes' : ''}`}>
       <div className="player-main">

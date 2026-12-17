@@ -788,7 +788,6 @@ button .icon { width: 18px; height: 18px; }
 .detail-hero-image { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 38%; }
 .detail-hero::after { content: ''; position: absolute; z-index: -1; inset: 0; background: linear-gradient(0deg, var(--canvas), #101014d9 24%, #10101430 82%); }
 .detail-hero-inner { position: relative; max-width: 1440px; min-height: clamp(300px, 32vw, 480px); display: flex; align-items: flex-end; margin: auto; padding: 64px var(--gutter) 24px; }
-.detail-back { position: absolute; top: 16px; left: var(--gutter); display: grid; place-items: center; width: 44px; height: 44px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .detail-intro { min-width: 0; }
 .detail-intro h1 { margin: 0; font-size: clamp(28px, 4.6vw, 56px); line-height: 1.1; font-weight: 600; }
 .detail-intro .meta-line { margin-block: 12px 16px; }
@@ -877,7 +876,6 @@ button .icon { width: 18px; height: 18px; }
   .filter-dialog { inset: var(--filter-top, 140px) var(--filter-end, 20px) auto auto; margin: 0; max-height: min(70vh, 620px); }
 }
 @media (max-width: 720px) {
-  .detail-hero:not(:has(.detail-hero-image)) .detail-hero-inner { padding-top: 68px; }
   .collection-feedback { bottom: calc(64px + env(safe-area-inset-bottom)); }
 }
 
@@ -951,9 +949,11 @@ button .icon { width: 18px; height: 18px; }
   #cpmv-shell[data-screen="player"]:has(.series-player-page) #app-content { padding-bottom: calc(89px + env(safe-area-inset-bottom)); }
 }
 
-.player-back-row { position: relative; display: flex; align-items: center; min-height: 48px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
-.player-back-row .back { position: static; margin: 0; }
+.page-back-row { position: relative; display: flex; align-items: center; min-height: 48px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.page-back-row .back { position: static; margin: 0; }
 .feed-placeholder { visibility: hidden; min-height: 32px; display: grid; place-items: center; background: transparent; color: var(--muted); font-size: 12px; }
 .feed-placeholder[data-loading="true"] { animation: reveal-feed-status 0s 450ms forwards; }
 .feed-end-horizontal .feed-placeholder { aspect-ratio: auto; }
 @keyframes reveal-feed-status { to { visibility: visible; } }
+
+.detail-page > .page-back-row { padding-inline: var(--gutter); max-width: 1440px; margin-inline: auto; }
