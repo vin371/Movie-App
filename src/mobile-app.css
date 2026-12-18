@@ -300,19 +300,17 @@ button .icon { width: 18px; height: 18px; }
 
 .site-footer { border-top: 1px solid var(--line); color: var(--muted); }
 .site-footer-inner { max-width: var(--content); margin: auto; padding: 16px var(--gutter); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
-.footer-brand { font-weight: 700; color: var(--ink); font-size: 14px; }
+.footer-intro { margin: 0; font-size: 13px; line-height: 1.5; }
+.footer-brand { font-weight: 700; color: var(--ink); }
 .site-footer nav { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .site-footer nav button { min-height: 40px; color: var(--muted); background: none; border: 0; padding: 4px 2px; font-size: 13px; }
 .site-footer nav button:hover, .site-footer nav button:focus-visible { color: var(--accent); }
 #cpmv-shell:is([data-screen="player"], [data-screen="streams"]) .site-footer { display: none; }
-#cpmv-shell[data-mode]:not([data-mode="browser"]) .browser-only { display: none; }
 #cpmv-shell[data-mode="browser"]:not([data-screen="player"], [data-screen="streams"]) #app-content { padding-bottom: 28px; }
 .support-page { max-width: 780px; }
 .support-page > .page-title { margin-block: 16px; }
-.support-page p, #support-description { color: var(--muted); line-height: 1.6; }
-.support-actions, .support-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 14px; }
-.support-options section { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: var(--surface); }
-.support-options section h2 { margin-top: 0; }
+.support-page p, #support-description, #report-message { color: var(--muted); line-height: 1.6; }
+.support-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 14px; }
 .support-dialog textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; border-radius: 8px; border: 1px solid var(--line); background: var(--canvas); color: var(--ink); padding: 10px; font: inherit; }
 .support-dialog .actions { margin-top: 12px; }
 @media (max-width: 720px) {

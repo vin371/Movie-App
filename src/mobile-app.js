@@ -1,6 +1,6 @@
 const { createElement } = require('react');
 const UI = require('./web-ui.jsx');
-const { makeShareLink, readShareLink, playbackIssue, formatReport } = require('./frontend-experience');
+const { makeShareLink, readShareLink, playbackIssue } = require('./frontend-experience');
 const { render, unmountWithin } = require('./web-renderer');
 const app = document.getElementById('app-content');
 const appMode = window.VietStreamAndroid ? 'android'
@@ -845,7 +845,6 @@ function startPlayerSource(id, sources, source) {
 
   state.episodeId = id;
   state.retryEpisode = null;
-  state.playbackIssue = null;
   state.streams = sources;
   state.activeSource = source;
   state.selectedAudio = audioMode(source);
@@ -918,15 +917,13 @@ async function switchPlayerEpisode(id) {
     status.hidden = true;
     if (!sources.length) {
       state.retryEpisode = id;
-      state.playbackIssue = 'source';
       document.getElementById('player-retry').hidden = false;
     }
     showPlayerSources(id, sources, sources.length ? 'Tập này cần chọn phiên bản khác.' : 'Tập này chưa có nguồn phát.');
   } catch (error) {
     if (!current()) return;
     state.retryEpisode = id;
-    state.playbackIssue = issueFor(error);
-    status.textContent = issueText[state.playbackIssue];
+    status.textContent = issueText[issueFor(error)];
     document.getElementById('player-retry').hidden = false;
   }
 }
@@ -1015,8 +1012,7 @@ function loadVideoSource(video, preferred, statusEl) {
       } catch (error) { backupError = error; }
     }
     if (!isCurrentPlayer()) return;
-    state.playbackIssue = issueFor(backupError);
-    notice(issueText[state.playbackIssue]);
+    notice(issueText[issueFor(backupError)]);
     retryButton.hidden = false;
     if (embed) {
       externalLink.href = embed.externalUrl || embed.fallbackUrl;
@@ -1323,30 +1319,22 @@ function removeSaved(ids) {
 
 function infoView(section, push = true) {
   setView(section, push);
-  renderPage(UI.SupportPage, { section, browser: appMode === 'browser' });
+  renderPage(UI.SupportPage, { section });
 }
 
-function supportTextDialog({ title, description, text, report = false }) {
+function supportTextDialog({ title, description, text }) {
   const dialog = document.getElementById('support-dialog');
   document.getElementById('support-title').textContent = title;
   document.getElementById('support-description').textContent = description;
   document.getElementById('support-text').value = text;
-  document.getElementById('support-issues').hidden = !report;
   document.getElementById('support-feedback').textContent = '';
   if (!dialog.open) dialog.showModal();
 }
 
 function openReport() {
-  const playback = ['player', 'streams'].includes(state.view);
-  const movie = playback || state.view === 'detail' ? state.current : null;
-  const episode = playback && state.episodeId
-    ? episodeVideos().find(item => item.id === state.episodeId) || { id: state.episodeId } : null;
-  supportTextDialog({
-    title: 'Báo lỗi',
-    description: 'Sao chép nội dung rồi dán vào GitHub nếu bạn muốn gửi. CPMV Play không tự gửi thông tin.',
-    text: formatReport(movie, episode, state.view === 'player' ? state.activeSource : null, state.view === 'player' ? state.playbackIssue : null),
-    report: true
-  });
+  if (state.view !== 'player') return;
+  const dialog = document.getElementById('report-dialog');
+  if (!dialog.open) dialog.showModal();
 }
 
 async function shareTitle() {
@@ -1377,7 +1365,7 @@ async function copySupport() {
 
 const views = { home, new: newest, movies, series, cinema, watched, resume, search, library,
   about: push => infoView('about', push), help: push => infoView('help', push),
-  install: push => infoView('install', push), more: push => infoView('more', push) };
+  more: push => infoView('more', push) };
 
 document.addEventListener('click', event => {
   if (event.target.matches?.('.player-dialog')) {

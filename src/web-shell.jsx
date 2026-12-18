@@ -45,12 +45,10 @@ export function Shell() {
   <main id="app-content"></main>
   <footer className="site-footer" aria-label="Thông tin CPMV Play">
     <div className="site-footer-inner">
-      <span className="footer-brand">CPMV Play</span>
+      <p className="footer-intro"><strong className="footer-brand">CPMV Play</strong> giúp bạn tìm phim, lưu phim yêu thích và xem tiếp từ chỗ đã dừng.</p>
       <nav aria-label="Thông tin và trợ giúp">
         <Pressable data-view="about">Giới thiệu</Pressable>
         <Pressable data-view="help">Trợ giúp</Pressable>
-        <Pressable data-action="report">Báo lỗi</Pressable>
-        <Pressable className="browser-only" data-view="install">Cài CPMV Play</Pressable>
       </nav>
     </div>
   </footer>
@@ -69,9 +67,12 @@ export function Shell() {
     <textarea id="support-text" rows="7" readOnly aria-labelledby="support-title" />
     <div className="actions">
       <Button className="primary" data-action="copy-support">Sao chép</Button>
-      <a className="secondary" id="support-issues" href="https://github.com/vin371/Movie-App/issues/new" target="_blank" rel="noopener noreferrer" hidden>Mở GitHub để gửi</a>
     </div>
     <p role="status" id="support-feedback"></p>
+  </dialog>
+  <dialog className="player-dialog support-dialog" id="report-dialog" aria-labelledby="report-title" aria-describedby="report-message">
+    <div className="section-head"><h2 id="report-title">Báo lỗi</h2><Button className="secondary" data-action="close-player-dialog">Đóng</Button></div>
+    <p id="report-message">Nếu có thắc mắc hoặc gặp lỗi, vui lòng gửi email đến <strong>hotro.cpmvplay@example.com</strong> (địa chỉ mẫu).</p>
   </dialog>
   </>;
 }

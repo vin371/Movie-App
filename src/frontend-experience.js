@@ -29,13 +29,4 @@ function playbackIssue(error, online) {
   return 'source';
 }
 
-function formatReport(movie, episode, source, issue) {
-  const clean = value => String(value || '').replace(/https?:\/\/\S+/gi, '[URL removed]').replace(/\s+/g, ' ').trim().slice(0, 160);
-  const fields = [
-    ['Phim', movie?.name], ['Mã phim', movie?.id], ['Tập', episode?.title || episode?.episode || episode?.id],
-    ['Nguồn', source?.name], ['Trạng thái', issue]
-  ].filter(([, value]) => value).map(([label, value]) => label + ': ' + clean(value));
-  return ['CPMV Play — Báo lỗi', ...fields, '', 'Mô tả lỗi:'].join('\n');
-}
-
-module.exports = { makeShareLink, readShareLink, playbackIssue, formatReport };
+module.exports = { makeShareLink, readShareLink, playbackIssue };

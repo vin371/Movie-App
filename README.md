@@ -2,7 +2,7 @@
 
 ## Movie App: web, PWA và Android
 
-Mở [CPMV Play](https://movie-app-vietstream.onrender.com/app) để xem trực tiếp. Để cài bản web, mở **Cài CPMV Play** ở chân trang hoặc trong mục **Thêm**, rồi chọn **Cài bản web**. Trên iPhone, dùng Safari và chọn **Chia sẻ → Thêm vào Màn hình chính**. Mục **APK Android** là gói cài riêng. PWA đã cài nhận giao diện web mới khi mở lại có mạng.
+Mở [CPMV Play](https://movie-app-vietstream.onrender.com/app) để xem trực tiếp. Nếu trình duyệt hỗ trợ, có thể cài bản web từ menu của trình duyệt. Trên iPhone, dùng Safari và chọn **Chia sẻ → Thêm vào Màn hình chính**. PWA đã cài nhận giao diện web mới khi mở lại có mạng.
 
 [CPMV Play trên web](https://movie-app-vietstream.onrender.com/web) dùng cùng danh mục, tủ phim và bộ tìm kiếm với `/app` trên cùng trình duyệt. Có thể mở thẳng một truy vấn bằng `/web?q=Conan`. Bộ tìm kiếm lập chỉ mục tên Việt, tên gốc và tên khác, hỗ trợ gõ thiếu từ hoặc bỏ dấu, dùng n-gram và khoảng cách chỉnh sửa để nhận ra lỗi chính tả, rồi xếp hạng bằng BM25. Máy chủ bổ sung phim từ danh mục theo từng đợt và tra thêm ở các nguồn khi cần. Ngày phát hành trên trang phim lấy từ nguồn phim hoặc dữ liệu IMDb qua Cinemeta. Nếu thiếu ngày đầy đủ, giao diện hiện năm khi có.
 
@@ -18,7 +18,7 @@ APK Android đã cài cũng tải giao diện từ cùng địa chỉ Render. C�
 
 Dùng **Chia sẻ phim** ở trang chi tiết hoặc **Chia sẻ** trong trình phát để mở đúng phim/tập. Các liên kết mở CPMV Play trên web; không chứa địa chỉ nguồn video hay tiến độ xem.
 
-Dùng **Báo lỗi** trong trình phát để tạo nội dung có tên phim, tập và nguồn hiện tại. Bạn xem lại nội dung trước khi sao chép và tự gửi qua GitHub; ứng dụng không tự gửi báo cáo. Nếu nguồn không phát, chọn **Thử lại** hoặc **Đổi nguồn**. Bản APK mới hiển thị thông báo riêng khi trang chính trả lỗi HTTP.
+Dùng **Báo lỗi** trong trình phát để xem địa chỉ liên hệ hỗ trợ. Không có biểu mẫu trong app và app không tự gửi email. Địa chỉ `hotro.cpmvplay@example.com` là địa chỉ mẫu để duyệt giao diện, không nhận thư. Nếu nguồn không phát, chọn **Thử lại** hoặc **Đổi nguồn**. Bản APK mới hiển thị thông báo riêng khi trang chính trả lỗi HTTP.
 
 ### GitHub Actions và Render
 

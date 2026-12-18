@@ -491,28 +491,17 @@ export function LibraryPage({ items, following, removeSaved }) {
   </div>;
 }
 
-export function SupportPage({ section, browser }) {
-  const titles = { more: 'Thêm', about: 'Giới thiệu', help: 'Trợ giúp', install: 'Cài CPMV Play' };
+export function SupportPage({ section }) {
+  const titles = { more: 'Thêm', about: 'Giới thiệu', help: 'Trợ giúp' };
   return <div className="page support-page">
     <PageBack />
     <h1 className="page-title">{titles[section]}</h1>
     {section === 'more' && <div className="support-actions">
       <Button className="secondary" data-view="about">Giới thiệu</Button>
       <Button className="secondary" data-view="help">Trợ giúp</Button>
-      <Button className="secondary" data-action="report">Báo lỗi</Button>
-      {browser && <Button className="secondary" data-view="install">Cài CPMV Play</Button>}
     </div>}
     {section === 'about' && <p>CPMV Play giúp bạn tìm phim, lưu Tủ phim và xem tiếp. Tủ phim và tiến độ xem được lưu riêng trên từng trình duyệt hoặc bản cài.</p>}
-    {section === 'help' && <><p>Nếu một nguồn không phát, hãy thử lại hoặc chọn nguồn khác. Nếu máy chủ tạm gián đoạn, hãy thử lại sau; trình duyệt và app dùng chung dịch vụ.</p>
-      <Button className="secondary" data-action="report">Soạn báo lỗi</Button></>}
-    {section === 'install' && (browser ? <div className="support-options">
-      <section><h2>Cài bản web</h2><p>Mở CPMV Play từ màn hình chính như một app. Bạn vẫn cần mạng để xem phim.</p>
-        <Button className="primary" data-pwa-action="install">Cài bản web</Button><p id="pwa-install-status" role="status" />
-      </section>
-      <section><h2>APK Android</h2><p>Gói cài riêng cho Android. Không dùng cho iPhone hay máy tính.</p>
-        <a className="secondary" href="https://github.com/vin371/Movie-App/releases/download/v2.0/CPMV-Play-2.0.apk">Tải APK Android</a>
-      </section>
-    </div> : <p>Bạn đang dùng CPMV Play dưới dạng ứng dụng. Không cần cài lại.</p>)}
+    {section === 'help' && <p>Nếu một nguồn không phát, hãy thử lại hoặc chọn nguồn khác. Nếu cần liên hệ hỗ trợ, chọn Báo lỗi trong trình phát.</p>}
   </div>;
 }
 

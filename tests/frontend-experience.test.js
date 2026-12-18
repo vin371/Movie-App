@@ -21,20 +21,30 @@ test('playback distinguishes offline from server failure and unusable sources', 
   assert.equal(playbackIssue(new TypeError('fetch failed'), true), 'connection');
 });
 
-test('diagnostics never include stream links or viewing position', () => {
-  const { formatReport } = require('../src/frontend-experience');
-  const report = formatReport({ name: 'Conan', id: 'kk_conan' }, { title: 'Episode 2' }, { name: 'KKphim https://token.test/secret', url: 'https://token.test/secret', position: 1234 });
-  assert.match(report, /Conan/);
-  assert.match(report, /Episode 2/);
-  assert.match(report, /KKphim/);
-  assert.doesNotMatch(report, /token\.test|1234/);
+test('the report shows only a support address and a close button', () => {
+  const { renderShell } = require('../dist/render-web.cjs');
+  const report = renderShell().match(/<dialog[^>]*id="report-dialog"[\s\S]*?<\/dialog>/)?.[0];
+  assert.ok(report, 'report has its own read-only dialog');
+  assert.match(report, /hotro\.cpmvplay@example\.com/);
+  assert.doesNotMatch(report, /<(?:textarea|input|form|a)\b|github/i);
+  assert.equal((report.match(/<button\b/g) || []).length, 1);
 });
 
-test('the shared shell adds a footer and keeps installation out of the header', () => {
-  const shell = fs.readFileSync('src/web-shell.jsx', 'utf8');
+test('the footer and More show only about and help, with no install or report actions', () => {
+  const { renderShell, SupportPage } = require('../dist/render-web.cjs');
+  const { createElement } = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const shell = renderShell();
+  const footer = shell.match(/<footer[\s\S]*?<\/footer>/)?.[0];
+  assert.ok(footer);
+  assert.match(footer, /<p class="footer-intro">/);
+  assert.deepEqual([...footer.matchAll(/data-view="([^"]+)"/g)].map(match => match[1]), ['about', 'help']);
+  assert.doesNotMatch(footer, /github|data-action="report"|install/i);
   assert.doesNotMatch(shell.split('</header>')[0], /install-app|install-button/);
-  assert.match(shell, /<footer[^>]*className="site-footer"/);
   assert.match(shell, /data-view="more"/);
+  const more = renderToStaticMarkup(createElement(SupportPage, { section: 'more', browser: true }));
+  assert.deepEqual([...more.matchAll(/data-view="([^"]+)"/g)].map(match => match[1]), ['about', 'help']);
+  assert.doesNotMatch(more, /data-action="report"|github|apk|install/i);
 });
 
 test('Android handles HTTP errors only for the main frame', () => {
