@@ -1,0 +1,53 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+
+test('a shared episode round-trips without watch history or streaming URLs', () => {
+  const { makeShareLink, readShareLink } = require('../src/frontend-experience');
+  const url = new URL(makeShareLink('https://example.test/app?q=private', { id: 'kk_conan', type: 'series' }, 'kk_conan:1:2'));
+  assert.equal(url.pathname, '/app');
+  assert.equal(url.searchParams.has('q'), false);
+  assert.deepEqual(readShareLink(url.search), { type: 'series', id: 'kk_conan', episode: 'kk_conan:1:2' });
+  assert.equal(readShareLink('?type=series&title=https%3A%2F%2Fexample.test'), null);
+  assert.equal(readShareLink('?type=unknown&title=kk_conan'), null);
+});
+
+test('playback distinguishes offline from server failure and unusable sources', () => {
+  const { playbackIssue } = require('../src/frontend-experience');
+  assert.equal(playbackIssue({ status: 503 }, true), 'server');
+  assert.equal(playbackIssue({ status: 403 }, false), 'offline');
+  assert.equal(playbackIssue({ status: 403 }, true), 'source');
+  assert.equal(playbackIssue(new TypeError('fetch failed'), true), 'connection');
+});
+
+test('the report shows only a support address and a close button', () => {
+  const { renderShell } = require('../dist/render-web.cjs');
+  const report = renderShell().match(/<dialog[^>]*id="report-dialog"[\s\S]*?<\/dialog>/)?.[0];
+  assert.ok(report, 'report has its own read-only dialog');
+  assert.match(report, /hotro\.cpmvplay@example\.com/);
+  assert.doesNotMatch(report, /<(?:textarea|input|form|a)\b|github/i);
+  assert.equal((report.match(/<button\b/g) || []).length, 1);
+});
+
+test('the footer and More show only about and help, with no install or report actions', () => {
+  const { renderShell, SupportPage } = require('../dist/render-web.cjs');
+  const { createElement } = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const shell = renderShell();
+  const footer = shell.match(/<footer[\s\S]*?<\/footer>/)?.[0];
+  assert.ok(footer);
+  assert.match(footer, /<p class="footer-intro">/);
+  assert.deepEqual([...footer.matchAll(/data-view="([^"]+)"/g)].map(match => match[1]), ['about', 'help']);
+  assert.doesNotMatch(footer, /github|data-action="report"|install/i);
+  assert.doesNotMatch(shell.split('</header>')[0], /install-app|install-button/);
+  assert.match(shell, /data-view="more"/);
+  const more = renderToStaticMarkup(createElement(SupportPage, { section: 'more', browser: true }));
+  assert.deepEqual([...more.matchAll(/data-view="([^"]+)"/g)].map(match => match[1]), ['about', 'help']);
+  assert.doesNotMatch(more, /data-action="report"|github|apk|install/i);
+});
+
+test('Android handles HTTP errors only for the main frame', () => {
+  const java = fs.readFileSync('android/app/src/main/java/com/vietstream/mobile/MainActivity.java', 'utf8');
+  assert.match(java, /void onReceivedHttpError[\s\S]*?request\.isForMainFrame\(\)/);
+});

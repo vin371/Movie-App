@@ -491,6 +491,20 @@ export function LibraryPage({ items, following, removeSaved }) {
   </div>;
 }
 
+export function SupportPage({ section }) {
+  const titles = { more: 'Thêm', about: 'Giới thiệu', help: 'Trợ giúp' };
+  return <div className="page support-page">
+    <PageBack />
+    <h1 className="page-title">{titles[section]}</h1>
+    {section === 'more' && <div className="support-actions">
+      <Button className="secondary" data-view="about">Giới thiệu</Button>
+      <Button className="secondary" data-view="help">Trợ giúp</Button>
+    </div>}
+    {section === 'about' && <p>CPMV Play giúp bạn tìm phim, lưu Tủ phim và xem tiếp. Tủ phim và tiến độ xem được lưu riêng trên từng trình duyệt hoặc bản cài.</p>}
+    {section === 'help' && <p>Nếu một nguồn không phát, hãy thử lại hoặc chọn nguồn khác. Nếu cần liên hệ hỗ trợ, chọn Báo lỗi trong trình phát.</p>}
+  </div>;
+}
+
 export function SearchPage({ query }) {
   return <div className="page search-page"><header className="page-heading"><h1 className="page-title">Tìm kiếm</h1>
     <div className="search-control" role="search">
@@ -498,7 +512,7 @@ export function SearchPage({ query }) {
       <input type="search" className="search-input" id="search-box" aria-label="Tên phim" placeholder="Nhập tên phim…" autoComplete="off" maxLength={160} defaultValue={query} />
       <Pressable className="icon-button clear-search" data-action="search-clear" aria-label="Xóa tìm kiếm"><Icon name="clear" /></Pressable>
       <Pressable className="icon-button voice-button" data-action="voice-search" aria-label="Tìm phim bằng giọng nói" aria-pressed="false">
-        <span className="inline-content" id="voice-icon"><Icon name="mic" /></span>
+        <span className="inline-content" data-voice-icon><Icon name="mic" /></span>
       </Pressable>
     </div>
     <p className="voice-status" id="voice-status" role="status" hidden /></header>
@@ -510,11 +524,13 @@ export function SearchResults({ items, suggestion }) {
   const [type, setType] = useState('');
   const filtered = type ? items.filter(item => (item.type || 'movie') === type) : items;
   return <>
-    <div className="filter-bar" role="group" aria-label="Loại phim">{[['', 'Tất cả'], ['series', 'Phim bộ'], ['movie', 'Phim lẻ']].map(([value, label]) => <Button key={value} className="secondary" aria-pressed={type === value} onPress={() => setType(value)}>{label}</Button>)}</div>
+    <div className="search-toolbar"><div className="filter-bar" role="group" aria-label="Loại phim">{[['', 'Tất cả'], ['series', 'Phim bộ'], ['movie', 'Phim lẻ']].map(([value, label]) => <Button key={value} className="secondary" aria-pressed={type === value} onPress={() => setType(value)}>{label}</Button>)}</div>
+      <p className="search-count" role="status">{filtered.length} kết quả</p>
+    </div>
     {suggestion && <div className="search-suggestion"><span>Có thể bạn muốn tìm</span>
       <Pressable className="suggestion-title" data-action="search-suggestion" data-query={suggestion}>{suggestion}</Pressable>
     </div>}
-    <p className="search-count" role="status">{filtered.length} kết quả</p>{filtered.length ? <MovieGrid items={filtered} className="grid search-results-grid" /> : <Empty>Không có phim thuộc loại này.</Empty>}
+    {filtered.length ? <MovieGrid items={filtered} className="grid search-results-grid" /> : <Empty>Không có phim thuộc loại này.</Empty>}
   </>;
 }
 
@@ -542,7 +558,7 @@ function PageBack() {
   return <div className="page-back-row"><Button className="back" data-action="back"><Icon name="back" />Quay lại</Button></div>;
 }
 
-export function MovieDetail({ movie, showEpisodes, resumeTitle, following }) {
+export function MovieDetail({ movie, showEpisodes, resumeTitle, following, shareWarning }) {
   const artwork = movie.background || movie.poster;
   return <div className="detail-page">
     <PageBack />
@@ -560,6 +576,7 @@ export function MovieDetail({ movie, showEpisodes, resumeTitle, following }) {
           <div className="actions">
             <Button className="primary" data-action="start-detail"><Icon name="play" />{resumeTitle || (showEpisodes ? 'Xem từ tập 1' : 'Xem phim')}</Button>
             <LibraryButton movie={movie} />
+            <Button className="secondary" data-action="share-title">Chia sẻ phim</Button>
             {movie.type === 'series' && <Button className="secondary" data-action="follow-toggle" data-id={movie.id} aria-pressed={following}>{following ? 'Đang theo dõi' : 'Theo dõi'}</Button>}
           </div>
         </div>
@@ -567,6 +584,7 @@ export function MovieDetail({ movie, showEpisodes, resumeTitle, following }) {
     </section>
     <div className="page detail-content">
       <div className="detail-main">
+        {shareWarning && <Notice message="Tập trong liên kết không còn khả dụng. Hãy chọn một tập khác." />}
         {showEpisodes ? <section id="episode-browser" /> : <section id="audio-picker" />}
       </div>
       <aside className="detail-info">
@@ -679,7 +697,7 @@ export function AudioPicker({ modes, selected, showEpisodes }) {
 export function SourcesPage({ name, sources = [], modes, selected, retryId, failed }) {
   return <div className="page sources-page">
     <Button className="back" data-action="detail-back"><Icon name="back" />Chi tiết phim</Button>
-    {failed ? <><p className="notice" role="alert">Không tải được nguồn phát. Kiểm tra kết nối rồi thử lại.</p><Button className="primary" data-action="streams" data-id={retryId}>Thử lại</Button></> : <>
+    {failed ? <><p className="notice" role="alert">{typeof failed === 'string' ? failed : 'Không tải được nguồn phát. Hãy thử lại.'}</p><Button className="primary" data-action="streams" data-id={retryId}>Thử lại</Button></> : <>
       <header className="page-heading"><h1 className="page-title">{name}</h1><p className="page-subtitle">Chọn nguồn phát</p></header>
       {modes.length > 1 && <div className="actions" role="group" aria-label="Lọc theo phiên bản âm thanh">
         <Button className="secondary" data-action="audio-filter" data-mode="" aria-pressed="true">Tất cả</Button>
@@ -720,7 +738,9 @@ export function PlayerPage({ title, source, series }) {
             <Button className="secondary" id="previous-episode" data-action="player-neighbor" data-index="-1"><Icon name="prev" />Tập trước</Button>
             <Button className="secondary" id="following-episode" data-action="player-neighbor" data-index="1">Tập sau<Icon name="next" /></Button>
           </>}
-          <Button className="secondary player-source-button" data-action="open-sources" aria-haspopup="dialog" aria-label="Phiên bản và nguồn phát"><Icon name="audio" />{series ? 'Nguồn phát' : 'Phiên bản / Nguồn phát'}</Button>
+          <Button className="secondary player-source-button" data-action="open-sources" aria-haspopup="dialog" aria-label="Phiên bản và nguồn phát"><Icon name="audio" />{series ? 'Đổi nguồn' : 'Phiên bản / Nguồn phát'}</Button>
+          <Button className="secondary" data-action="share-title">Chia sẻ</Button>
+          <Button className="secondary" data-action="report">Báo lỗi</Button>
         </div>
         <p className="notice" id="player-status" role="status" hidden />
         <div className="actions player-actions">

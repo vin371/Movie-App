@@ -2,7 +2,7 @@
 
 ## Movie App: web, PWA và Android
 
-Mở [CPMV Play](https://movie-app-vietstream.onrender.com/app) để xem trực tiếp. Trên Android, mở bằng Chrome rồi chọn **Cài app**. Trên iPhone, mở bằng Safari rồi chọn **Chia sẻ → Thêm vào Màn hình chính**. PWA đã cài nhận giao diện web mới khi mở lại có mạng.
+Mở [CPMV Play](https://movie-app-vietstream.onrender.com/app) để xem trực tiếp. Nếu trình duyệt hỗ trợ, có thể cài bản web từ menu của trình duyệt. Trên iPhone, dùng Safari và chọn **Chia sẻ → Thêm vào Màn hình chính**. PWA đã cài nhận giao diện web mới khi mở lại có mạng.
 
 [CPMV Play trên web](https://movie-app-vietstream.onrender.com/web) dùng cùng danh mục, tủ phim và bộ tìm kiếm với `/app` trên cùng trình duyệt. Có thể mở thẳng một truy vấn bằng `/web?q=Conan`. Bộ tìm kiếm lập chỉ mục tên Việt, tên gốc và tên khác, hỗ trợ gõ thiếu từ hoặc bỏ dấu, dùng n-gram và khoảng cách chỉnh sửa để nhận ra lỗi chính tả, rồi xếp hạng bằng BM25. Máy chủ bổ sung phim từ danh mục theo từng đợt và tra thêm ở các nguồn khi cần. Ngày phát hành trên trang phim lấy từ nguồn phim hoặc dữ liệu IMDb qua Cinemeta. Nếu thiếu ngày đầy đủ, giao diện hiện năm khi có.
 
@@ -13,6 +13,12 @@ Tab **Tìm kiếm** có nút mic trên trình duyệt hỗ trợ nhận dạng g
 [Tải APK CPMV Play 2.0](https://github.com/vin371/Movie-App/releases/download/v2.0/CPMV-Play-2.0.apk). Bản này cài song song với VietStream cũ. Tủ phim và lịch sử xem của CPMV Play lưu trên từng trình duyệt hoặc bản cài.
 
 APK Android đã cài cũng tải giao diện từ cùng địa chỉ Render. Các thay đổi giao diện và API không yêu cầu cài lại APK. Nếu sửa mã native trong **android/**, workflow **Build Android APK** có thể chạy thủ công để tạo bản debug phục vụ kiểm thử.
+
+### Trợ giúp và chia sẻ
+
+Dùng **Chia sẻ phim** ở trang chi tiết hoặc **Chia sẻ** trong trình phát để mở đúng phim/tập. Các liên kết mở CPMV Play trên web; không chứa địa chỉ nguồn video hay tiến độ xem.
+
+Dùng **Báo lỗi** trong trình phát để xem địa chỉ liên hệ hỗ trợ. Không có biểu mẫu trong app và app không tự gửi email. Địa chỉ `hotro.cpmvplay@example.com` là địa chỉ mẫu để duyệt giao diện, không nhận thư. Nếu nguồn không phát, chọn **Thử lại** hoặc **Đổi nguồn**. Bản APK mới hiển thị thông báo riêng khi trang chính trả lỗi HTTP.
 
 ### GitHub Actions và Render
 
