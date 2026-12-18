@@ -16,6 +16,7 @@ function fixture() {
   const context = vm.createContext({
     require: module => {
       if (module === './web-ui.jsx') return UI;
+      if (module === './frontend-experience') return require('../src/frontend-experience');
       if (module === './web-renderer') return {
         render: (target, content) => { target.innerHTML = renderToStaticMarkup(content); },
         unmountWithin() {}

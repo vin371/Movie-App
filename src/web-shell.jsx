@@ -28,6 +28,10 @@ export function Shell() {
         <form className="desktop-search" id="site-search" action="/web" role="search">
           <Pressable type="submit" className="search-submit" aria-label="Tìm phim"><Icon name="search" /></Pressable>
           <input type="search" name="q" aria-label="Tìm tên phim" placeholder="Tìm phim…" autoComplete="off" maxLength={160} />
+          <Pressable type="button" className="header-search-action clear-search" data-action="search-clear" aria-label="Xóa tìm kiếm"><Icon name="clear" /></Pressable>
+          <Pressable type="button" className="header-search-action voice-button" data-action="voice-search" aria-label="Tìm phim bằng giọng nói" aria-pressed="false">
+            <span className="inline-content" data-voice-icon><Icon name="mic" /></span>
+          </Pressable>
         </form>
         <nav className="account-nav" aria-label="Cá nhân">
           <Pressable className="icon-button" data-view="library" aria-label="Tủ phim" title="Tủ phim">
@@ -35,13 +39,21 @@ export function Shell() {
           </Pressable>
           <Pressable className="icon-button" data-view="resume" aria-label="Xem tiếp"><Icon name="play" /><span className="utility-label">Xem tiếp</span></Pressable>
         </nav>
-        <Pressable className="icon-button install-button" id="install-app" type="button" aria-label="Cài CPMV Play" title="Cài CPMV Play" hidden>
-          <Icon name="install" /><span>Cài app</span>
-        </Pressable>
       </div>
     </div>
   </header>
   <main id="app-content"></main>
+  <footer className="site-footer" aria-label="Thông tin CPMV Play">
+    <div className="site-footer-inner">
+      <span className="footer-brand">CPMV Play</span>
+      <nav aria-label="Thông tin và trợ giúp">
+        <Pressable data-view="about">Giới thiệu</Pressable>
+        <Pressable data-view="help">Trợ giúp</Pressable>
+        <Pressable data-action="report">Báo lỗi</Pressable>
+        <Pressable className="browser-only" data-view="install">Cài CPMV Play</Pressable>
+      </nav>
+    </div>
+  </footer>
   <div className="collection-feedback" id="collection-feedback" />
   <nav className="bottom-nav" aria-label="Điều hướng chính">
     <Pressable data-view="home"><span className="tab-icon"><Icon name="home" /></span>Khám phá</Pressable>
@@ -49,11 +61,17 @@ export function Shell() {
     <Pressable data-view="search"><span className="tab-icon"><Icon name="search" /></span>Tìm kiếm</Pressable>
     <Pressable data-view="resume"><span className="tab-icon"><Icon name="play" /></span>Xem tiếp</Pressable>
     <Pressable data-view="library"><span className="tab-icon"><Icon name="bookmark" /><span className="library-count" data-library-count aria-hidden="true" hidden /></span>Tủ phim</Pressable>
+    <Pressable data-view="more"><span className="tab-icon"><Icon name="more" /></span>Thêm</Pressable>
   </nav>
-  <aside className="install-tip" id="install-tip" aria-labelledby="install-title" hidden>
-    <strong id="install-title">Cài CPMV Play</strong>
-    <p id="install-guide"></p>
-    <Button className="secondary" id="install-close" type="button">Đã hiểu</Button>
-  </aside>
+  <dialog className="player-dialog support-dialog" id="support-dialog" aria-labelledby="support-title">
+    <div className="section-head"><h2 id="support-title">CPMV Play</h2><Button className="secondary" data-action="close-player-dialog">Đóng</Button></div>
+    <p id="support-description"></p>
+    <textarea id="support-text" rows="7" readOnly aria-labelledby="support-title" />
+    <div className="actions">
+      <Button className="primary" data-action="copy-support">Sao chép</Button>
+      <a className="secondary" id="support-issues" href="https://github.com/vin371/Movie-App/issues/new" target="_blank" rel="noopener noreferrer" hidden>Mở GitHub để gửi</a>
+    </div>
+    <p role="status" id="support-feedback"></p>
+  </dialog>
   </>;
 }

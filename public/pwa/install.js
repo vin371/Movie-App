@@ -1,75 +1,43 @@
 'use strict';
 
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+let installPrompt;
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  installPrompt = event;
+});
+
+function showInstallStatus(message) {
+  const status = document.getElementById('pwa-install-status');
+  if (status) status.textContent = message;
 }
 
-function initializeInstallControls() {
-  const installButton = document.getElementById('install-app');
-  const installTip = document.getElementById('install-tip');
-  const installGuide = document.getElementById('install-guide');
-  const installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  const appleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const android = /Android/.test(navigator.userAgent);
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  showInstallStatus('Đã cài CPMV Play.');
+});
 
-  if (!installed && !window.VietStreamAndroid) {
-    let installPrompt;
-    installButton.hidden = !appleMobile && !android;
-    installButton.setAttribute('aria-controls', installTip.id);
-    installButton.setAttribute('aria-expanded', 'false');
-
-    window.addEventListener('beforeinstallprompt', event => {
-      event.preventDefault();
-      installPrompt = event;
-      installButton.hidden = false;
-    });
-
-    const closeGuide = () => {
-      installTip.hidden = true;
-      installButton.setAttribute('aria-expanded', 'false');
-    };
-
-    function showGuide() {
-      installGuide.textContent = appleMobile
-        ? 'Mở menu Chia sẻ rồi chọn “Thêm vào Màn hình chính”.'
-        : 'Mở menu của trình duyệt rồi chọn “Cài đặt ứng dụng” hoặc “Thêm vào màn hình chính”.';
-      installTip.hidden = false;
-      installButton.setAttribute('aria-expanded', 'true');
-      document.getElementById('install-close').focus();
-    }
-
-    installButton.addEventListener('click', async () => {
-      if (!installTip.hidden) {
-        closeGuide();
-        return;
-      }
-      if (!installPrompt) {
-        showGuide();
-        return;
-      }
-      const prompt = installPrompt;
-      installPrompt = null;
-      try {
-        const result = await prompt.prompt();
-        if (result.outcome === 'accepted') installButton.hidden = true;
-      } catch {
-        showGuide();
-      }
-    });
-
-    document.getElementById('install-close').addEventListener('click', () => {
-      closeGuide();
-      installButton.focus();
-    });
-    window.addEventListener('appinstalled', () => {
-      installPrompt = null;
-      closeGuide();
-      installButton.hidden = true;
-    });
+document.addEventListener('click', async event => {
+  const button = event.target.closest?.('[data-pwa-action="install"]');
+  if (!button) return;
+  if (window.VietStreamAndroid || window.matchMedia('(display-mode: standalone)').matches || navigator.standalone) {
+    showInstallStatus('CPMV Play đã được cài trên thiết bị này.');
+    return;
   }
-}
-
-if (document.getElementById("cpmv-shell")) {
-  window.addEventListener("cpmv:shell-ready", initializeInstallControls, { once: true });
-} else initializeInstallControls();
+  if (installPrompt) {
+    const prompt = installPrompt;
+    installPrompt = null;
+    try {
+      await prompt.prompt();
+      const choice = await prompt.userChoice;
+      showInstallStatus(choice?.outcome === 'accepted' ? 'Đã chấp nhận cài CPMV Play.' : 'Bạn có thể cài lại bất cứ lúc nào.');
+      return;
+    } catch { /* Show browser-specific instructions. */ }
+  }
+  const apple = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  showInstallStatus(apple
+    ? 'Trong Safari, mở Chia sẻ rồi chọn “Thêm vào Màn hình chính”.'
+    : 'Mở menu trình duyệt, chọn “Cài đặt ứng dụng” hoặc “Thêm vào Màn hình chính” nếu có.');
+});

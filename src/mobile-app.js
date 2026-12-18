@@ -1,7 +1,15 @@
 const { createElement } = require('react');
 const UI = require('./web-ui.jsx');
+const { makeShareLink, readShareLink, playbackIssue, formatReport } = require('./frontend-experience');
 const { render, unmountWithin } = require('./web-renderer');
 const app = document.getElementById('app-content');
+const appMode = window.VietStreamAndroid ? 'android'
+  : (window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone) ? 'pwa' : 'browser';
+const shellElement = document.getElementById('cpmv-shell');
+if (shellElement) shellElement.dataset.mode = appMode;
+const headerSearch = document.getElementById('site-search');
+const headerSearchInput = headerSearch?.elements?.q;
+let searchTimer;
 let pageKey = 0;
 const renderPage = (Component, props) => {
   render(app, createElement(Component, { ...props, key: ++pageKey }));
@@ -12,7 +20,19 @@ const renderPage = (Component, props) => {
 };
 const show = (target, Component, props) => render(target, createElement(Component, props));
 
-const api = async (path, options) => { const response = await fetch(path, options); if (!response.ok) throw Error(`API ${response.status}`); return response.json(); };
+const api = async (path, options) => {
+  const response = await fetch(path, options);
+  if (!response.ok) throw Object.assign(Error('API ' + response.status), { status: response.status });
+  return response.json();
+};
+
+const issueText = {
+  offline: 'Bạn đang mất kết nối mạng. Kết nối lại rồi thử tiếp.',
+  connection: 'Không kết nối được dịch vụ. Hãy kiểm tra mạng rồi thử lại.',
+  server: 'Máy chủ CPMV Play đang tạm gián đoạn. Hãy thử lại sau.',
+  source: 'Nguồn phim này không phát được. Hãy thử lại hoặc đổi nguồn.'
+};
+const issueFor = error => playbackIssue(error, navigator.onLine);
 const getStreams = (movie, id, alternates = false) =>
   api(`/stream/${movie.type || 'movie'}/${encodeURIComponent(id)}.json?web=1${alternates ? '&alternates=1' : ''}`);
 
@@ -265,7 +285,10 @@ function releaseWakeLock() {
 function setView(view, push = true) {
   state.stopVoice?.();
   if (push) state.restoreScroll = 0;
-  if (view !== 'search') state.searchRequest?.abort();
+  if (view !== 'search') {
+    clearTimeout(searchTimer);
+    state.searchRequest?.abort();
+  }
   if (state.view === 'player') {
     state.saveProgress?.();
     state.stopSource?.();
@@ -513,9 +536,33 @@ async function watched(push = true) {
   renderPage(UI.ContinueShelf, { entries: historyEntries(), page: true, history: true, removeProgress });
 }
 
+function visibleSearchInput() {
+  return headerSearchInput?.getClientRects?.().length
+    ? headerSearchInput : document.getElementById('search-box');
+}
+
+function changeSearch(value, { immediate = false } = {}) {
+  const input = document.getElementById('search-box');
+  if (!input) return;
+  state.stopVoice?.();
+  state.searchRequest?.abort();
+  document.getElementById('voice-status').hidden = true;
+  if (input.value !== value) input.value = value;
+  if (headerSearchInput && headerSearchInput.value !== value) headerSearchInput.value = value;
+  state.searchQuery = value;
+  writeStored('vietstream-search', value);
+  clearTimeout(searchTimer);
+  if (immediate) runSearch(value.trim());
+  else searchTimer = setTimeout(() => {
+    if (input.isConnected && state.view === 'search') runSearch(value.trim());
+  }, 350);
+}
+
 function search(push = true) {
+  clearTimeout(searchTimer);
   setView('search', push);
   const prevQuery = state.searchQuery || '';
+  if (headerSearchInput && headerSearchInput.value !== prevQuery) headerSearchInput.value = prevQuery;
   renderPage(UI.SearchPage, { query: prevQuery });
   const input = document.getElementById('search-box');
   const output = document.getElementById('search-results');
@@ -525,27 +572,24 @@ function search(push = true) {
   }
   else if (prevQuery) runSearch(prevQuery);
 
-  let timer;
-  input.oninput = () => {
-    state.stopVoice?.();
-    state.searchRequest?.abort();
-    document.getElementById('voice-status').hidden = true;
-    state.searchQuery = input.value;
-    writeStored('vietstream-search', input.value);
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      if (input.isConnected) runSearch(input.value.trim());
-    }, 350);
+  input.oninput = event => {
+    if (!event?.isComposing) changeSearch(input.value);
   };
 }
 
 function startVoiceSearch(button) {
+  if (state.view !== 'search' && headerSearch?.contains(button)) {
+    state.searchQuery = headerSearchInput.value;
+    search();
+  }
   if (state.stopVoice) {
     state.stopVoice();
     return;
   }
   const input = document.getElementById('search-box');
   const status = document.getElementById('voice-status');
+  const voiceIcon = button.querySelector('[data-voice-icon]');
+  if (!input || !status || !voiceIcon) return;
   const bridge = window.CPMVVoice;
   const Speech = !window.VietStreamAndroid && (window.SpeechRecognition || window.webkitSpeechRecognition);
   function message(text) {
@@ -554,7 +598,7 @@ function startVoiceSearch(button) {
   }
   if (!bridge && !Speech) {
     message('Bạn có thể đọc tên phim bằng mic trên bàn phím hoặc mở CPMV Play bằng Chrome.');
-    input.focus();
+    visibleSearchInput()?.focus({ preventScroll: true });
     return;
   }
 
@@ -567,7 +611,7 @@ function startVoiceSearch(button) {
     if (bridge) bridge.onmessage = null;
     button.setAttribute('aria-pressed', 'false');
     button.setAttribute('aria-label', 'Tìm phim bằng giọng nói');
-    show(document.getElementById('voice-icon'), UI.Icon, { name: 'mic' });
+    show(voiceIcon, UI.Icon, { name: 'mic' });
     message(feedback);
     if (!text?.trim() || !input.isConnected) return;
     input.value = text.trim().slice(0, 160);
@@ -580,7 +624,7 @@ function startVoiceSearch(button) {
   state.stopVoice = stop;
   button.setAttribute('aria-pressed', 'true');
   button.setAttribute('aria-label', 'Dừng nghe');
-  show(document.getElementById('voice-icon'), UI.Icon, { name: 'stop' });
+  show(voiceIcon, UI.Icon, { name: 'stop' });
   message(bridge ? 'Đang mở mic…' : 'Đang nghe…');
   timeout = setTimeout(() => {
     finish('', 'Chưa nghe được tên phim. Hãy thử lại.');
@@ -650,8 +694,8 @@ async function runSearch(query) {
   }
 }
 
-async function detail(type, id, push = true, resumeId = null) {
-  const request = resumeId && state.view !== 'detail' && !push ? ++state.viewRequest : setView('detail', push);
+async function detail(type, id, push = true, resumeId = null, fromShare = false) {
+  const request = resumeId && !fromShare && state.view !== 'detail' && !push ? ++state.viewRequest : setView('detail', push);
   status('Đang tải chi tiết phim...');
   try {
     const { meta: m } = await api(`/meta/${type}/${encodeURIComponent(id)}.json?web=1`);
@@ -670,11 +714,12 @@ async function detail(type, id, push = true, resumeId = null) {
     const last = episodeVideos().find(video => video.id === resumable?.id);
     const resumeTitle = resumable
       ? (last ? `Xem tiếp ${last.title || `tập ${last.episode}`}` : 'Xem tiếp') : '';
-    if (resumeId) {
-      await streams(resumeId === true ? resumable?.id || playbackId(m) : resumeId, push && state.view !== 'detail', true);
+    const shareWarning = fromShare && resumeId && !episodeVideos().some(video => video.id === resumeId);
+    if (resumeId && !shareWarning) {
+      await streams(resumeId === true ? resumable?.id || playbackId(m) : resumeId, fromShare || (push && state.view !== 'detail'), true);
       return;
     }
-    renderPage(UI.MovieDetail, { movie: m, showEpisodes, resumeTitle, following: followed().some(item => item.id === m.id) });
+    renderPage(UI.MovieDetail, { movie: m, showEpisodes, resumeTitle, shareWarning, following: followed().some(item => item.id === m.id) });
     show(document.getElementById('movie-facts'), UI.MovieFacts, { movie: m });
     if (showEpisodes) renderEpisodes();
     prepareAudioPicker(m);
@@ -745,7 +790,7 @@ async function streams(id, push = true, autoPlay = false, knownSources) {
       sources: list.map(source => ({ name: source.name, title: source.title, audio: audioMode(source) })) });
   } catch (e) {
     if (state.view !== 'streams' || request !== state.streamRequest) return;
-    renderPage(UI.SourcesPage, { failed: true, retryId: id });
+    renderPage(UI.SourcesPage, { failed: issueText[issueFor(e)], retryId: id });
   }
 }
 
@@ -799,6 +844,8 @@ function startPlayerSource(id, sources, source) {
   oldFrame?.remove();
 
   state.episodeId = id;
+  state.retryEpisode = null;
+  state.playbackIssue = null;
   state.streams = sources;
   state.activeSource = source;
   state.selectedAudio = audioMode(source);
@@ -853,7 +900,9 @@ async function switchPlayerEpisode(id) {
   const status = document.getElementById('player-status');
   const current = () => state.view === 'player' && state.current === movie && request === state.streamRequest;
   status.hidden = false;
-  status.textContent = 'Đang tìm nguồn phát cho tập đã chọn…';
+  status.textContent = 'Đang tìm nguồn phát cho tập đã chọn.';
+  state.retryEpisode = null;
+  document.getElementById('player-retry').hidden = true;
   try {
     const result = await getStreams(movie, id);
     if (!current()) return;
@@ -867,9 +916,18 @@ async function switchPlayerEpisode(id) {
       return;
     }
     status.hidden = true;
+    if (!sources.length) {
+      state.retryEpisode = id;
+      state.playbackIssue = 'source';
+      document.getElementById('player-retry').hidden = false;
+    }
     showPlayerSources(id, sources, sources.length ? 'Tập này cần chọn phiên bản khác.' : 'Tập này chưa có nguồn phát.');
-  } catch {
-    if (current()) status.textContent = 'Chưa tải được nguồn của tập này. Hãy chọn lại để thử.';
+  } catch (error) {
+    if (!current()) return;
+    state.retryEpisode = id;
+    state.playbackIssue = issueFor(error);
+    status.textContent = issueText[state.playbackIssue];
+    document.getElementById('player-retry').hidden = false;
   }
 }
 
@@ -917,6 +975,7 @@ function loadVideoSource(video, preferred, statusEl) {
   const findEmbed = sources => sources.find(source => audioMode(source) === mode && (source.externalUrl || source.fallbackUrl));
   let embed = findEmbed(state.streams);
   let lookedForAlternates = false;
+  let backupError;
   let index = 0;
   let stopAttempt;
   let stopped = false;
@@ -953,10 +1012,11 @@ function loadVideoSource(video, preferred, statusEl) {
           state.streams.push(source);
         }
         if (index < sources.length) return attempt(sources[index]);
-      } catch { /* Report playback failure and leave the recovery controls available. */ }
+      } catch (error) { backupError = error; }
     }
     if (!isCurrentPlayer()) return;
-    notice('Không phát được nguồn hiện tại. Hãy chọn nguồn khác hoặc thử lại.');
+    state.playbackIssue = issueFor(backupError);
+    notice(issueText[state.playbackIssue]);
     retryButton.hidden = false;
     if (embed) {
       externalLink.href = embed.externalUrl || embed.fallbackUrl;
@@ -1015,6 +1075,7 @@ function loadVideoSource(video, preferred, statusEl) {
 
     function fail() {
       if (!isCurrent()) return;
+      flush();
       stopAttempt();
       tryNext();
     }
@@ -1054,7 +1115,7 @@ function loadVideoSource(video, preferred, statusEl) {
     }
 
     function mediaError() {
-      if (video.error) { flush(); fail(); }
+      if (video.error) fail();
     }
 
     function waiting() {
@@ -1260,7 +1321,63 @@ function removeSaved(ids) {
   } };
 }
 
-const views = { home, new: newest, movies, series, cinema, watched, resume, search, library };
+function infoView(section, push = true) {
+  setView(section, push);
+  renderPage(UI.SupportPage, { section, browser: appMode === 'browser' });
+}
+
+function supportTextDialog({ title, description, text, report = false }) {
+  const dialog = document.getElementById('support-dialog');
+  document.getElementById('support-title').textContent = title;
+  document.getElementById('support-description').textContent = description;
+  document.getElementById('support-text').value = text;
+  document.getElementById('support-issues').hidden = !report;
+  document.getElementById('support-feedback').textContent = '';
+  if (!dialog.open) dialog.showModal();
+}
+
+function openReport() {
+  const playback = ['player', 'streams'].includes(state.view);
+  const movie = playback || state.view === 'detail' ? state.current : null;
+  const episode = playback && state.episodeId
+    ? episodeVideos().find(item => item.id === state.episodeId) || { id: state.episodeId } : null;
+  supportTextDialog({
+    title: 'Báo lỗi',
+    description: 'Sao chép nội dung rồi dán vào GitHub nếu bạn muốn gửi. CPMV Play không tự gửi thông tin.',
+    text: formatReport(movie, episode, state.view === 'player' ? state.activeSource : null, state.view === 'player' ? state.playbackIssue : null),
+    report: true
+  });
+}
+
+async function shareTitle() {
+  const movie = state.current;
+  if (!movie) return;
+  const url = makeShareLink(window.location.href, movie, state.view === 'player' ? state.episodeId : null);
+  if (!url) return;
+  if (navigator.share) {
+    try { await navigator.share({ title: movie.name, url }); return; }
+    catch (error) { if (error.name === 'AbortError') return; }
+  }
+  supportTextDialog({ title: 'Chia sẻ liên kết', description: 'Sao chép liên kết để mở đúng phim hoặc tập.', text: url });
+}
+
+async function copySupport() {
+  const input = document.getElementById('support-text');
+  const feedback = document.getElementById('support-feedback');
+  try {
+    if (!navigator.clipboard?.writeText) throw Error('Clipboard unavailable');
+    await navigator.clipboard.writeText(input.value);
+    feedback.textContent = 'Đã sao chép.';
+  } catch {
+    input.focus();
+    input.select();
+    feedback.textContent = 'Nội dung đã được chọn. Dùng lệnh Sao chép của thiết bị.';
+  }
+}
+
+const views = { home, new: newest, movies, series, cinema, watched, resume, search, library,
+  about: push => infoView('about', push), help: push => infoView('help', push),
+  install: push => infoView('install', push), more: push => infoView('more', push) };
 
 document.addEventListener('click', event => {
   if (event.target.matches?.('.player-dialog')) {
@@ -1276,6 +1393,9 @@ document.addEventListener('click', event => {
     return;
   }
   if (action === 'detail') detail(type, id);
+  else if (action === 'share-title') shareTitle();
+  else if (action === 'report') openReport();
+  else if (action === 'copy-support') copySupport();
   else if (action === 'resume') detail(type || 'movie', id, true, button.dataset.episode || true);
   else if (action === 'start-detail') {
     const progress = inProgress(watchedEpisode())[0];
@@ -1297,10 +1417,10 @@ document.addEventListener('click', event => {
     if (rail) rail.scrollBy({ left: Number(index) * rail.clientWidth, behavior: 'auto' });
   }
   else if (action === 'search-clear' || action === 'search-suggestion') {
-    const input = document.getElementById('search-box');
-    input.value = (button.dataset.query || '').slice(0, 160);
-    input.oninput();
-    input.focus();
+    const value = (button.dataset.query || '').slice(0, 160);
+    if (state.view === 'search') changeSearch(value);
+    else if (headerSearch?.contains(button)) headerSearchInput.value = '';
+    visibleSearchInput()?.focus({ preventScroll: true });
   }
   else if (action === 'disclosure') {
     const panel = document.getElementById(button.getAttribute('aria-controls'));
@@ -1335,7 +1455,10 @@ document.addEventListener('click', event => {
     button.closest('dialog').close();
     startPlayerSource(id, sources, source);
   }
-  else if (action === 'player-retry' && state.activeSource) startPlayerSource(state.episodeId, state.streams, state.activeSource);
+  else if (action === 'player-retry') {
+    if (state.retryEpisode) switchPlayerEpisode(state.retryEpisode);
+    else if (state.activeSource) startPlayerSource(state.episodeId, state.streams, state.activeSource);
+  }
   else if (action === 'audio-filter') {
     document.querySelectorAll('[data-action="audio-filter"]').forEach(filter => {
       filter.setAttribute('aria-pressed', String(filter === button));
@@ -1357,19 +1480,29 @@ document.addEventListener('click', event => {
   }
 });
 
-const headerSearch = document.getElementById('site-search');
-if (headerSearch) headerSearch.onsubmit = event => {
-  event.preventDefault();
-  state.searchQuery = event.currentTarget.elements.q.value.trim();
-  writeStored('vietstream-search', state.searchQuery);
-  search();
-  document.getElementById('search-box')?.focus({ preventScroll: true });
-};
+if (headerSearchInput) {
+  headerSearchInput.oninput = event => {
+    if (state.view === 'search' && !event.isComposing) changeSearch(headerSearchInput.value);
+  };
+  headerSearch.onsubmit = event => {
+    event.preventDefault();
+    const value = headerSearchInput.value.trim();
+    if (state.view === 'search') changeSearch(value, { immediate: true });
+    else if (value) {
+      state.searchQuery = value;
+      writeStored('vietstream-search', value);
+      search();
+    }
+    headerSearchInput.focus({ preventScroll: true });
+  };
+}
 
 updateLibraryTab();
 window.addEventListener?.('pagehide', () => state.saveProgress?.());
 const initialQuery = window.location?.search && new URLSearchParams(window.location.search).get('q');
-if (initialQuery?.trim()) {
+const initialShared = window.location?.search && readShareLink(window.location.search);
+if (initialShared) detail(initialShared.type, initialShared.id, false, initialShared.episode, true);
+else if (initialQuery?.trim()) {
   state.searchQuery = initialQuery.trim().slice(0, 160);
   search(false);
 } else home(false);

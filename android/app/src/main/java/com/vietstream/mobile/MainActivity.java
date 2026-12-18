@@ -57,6 +57,9 @@ public class MainActivity extends Activity {
   private Runnable hideControlsRunnable;
 
   private int retryCount;
+  private int navigationVersion;
+  private boolean mainFrameFailed;
+  private AlertDialog loadError;
   private JavaScriptReplyProxy voiceReply;
   private String voiceRequest;
   private String systemVoiceRequest;
@@ -233,6 +236,36 @@ public class MainActivity extends Activity {
     }
   }
 
+  private String safeRetryUrl(String raw) {
+    android.net.Uri uri = android.net.Uri.parse(raw);
+    android.net.Uri origin = android.net.Uri.parse(APP_ORIGIN);
+    return "https".equals(uri.getScheme()) && origin.getHost().equalsIgnoreCase(uri.getHost())
+        && (uri.getPort() == -1 || uri.getPort() == 443) ? raw : APP_URL;
+  }
+
+  private void showLoadFailure(String rawUrl, String title, String message, boolean automaticRetry) {
+    if (mainFrameFailed || isFinishing() || isDestroyed()) return;
+    mainFrameFailed = true;
+    String retryUrl = safeRetryUrl(rawUrl);
+    int version = navigationVersion;
+    if (automaticRetry && retryCount++ < 2) {
+      web.postDelayed(() -> {
+        if (version == navigationVersion && !isFinishing() && !isDestroyed()) web.loadUrl(retryUrl);
+      }, 3000);
+      return;
+    }
+    if (loadError != null && loadError.isShowing()) return;
+    loadError = new AlertDialog.Builder(this)
+        .setTitle(title)
+        .setMessage(message)
+        .setPositiveButton("Thử lại", (dialog, which) -> {
+          retryCount = 0;
+          web.loadUrl(retryUrl);
+        })
+        .setNegativeButton("Đóng", null)
+        .show();
+  }
+
   @Override
   public void onCreate(Bundle state) {
     super.onCreate(state);
@@ -255,25 +288,33 @@ public class MainActivity extends Activity {
     installVoiceSearch();
     web.setWebViewClient(new WebViewClient() {
       @Override
+      public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+        navigationVersion++;
+        mainFrameFailed = false;
+        if (loadError != null && loadError.isShowing()) loadError.dismiss();
+      }
+
+      @Override
       public void onPageFinished(WebView view, String url) {
-        retryCount = 0;
+        if (!mainFrameFailed) retryCount = 0;
       }
 
       @Override
       public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
         if (!request.isForMainFrame()) return;
-        if (retryCount++ < 2) {
-          web.postDelayed(() -> web.loadUrl(APP_URL), 3000);
-        } else {
-          new AlertDialog.Builder(MainActivity.this)
-            .setTitle("Không kết nối được CPMV Play")
-            .setMessage("Kiểm tra mạng rồi thử lại.")
-            .setPositiveButton("Thử lại", (dialog, which) -> {
-              retryCount = 0;
-              web.loadUrl(APP_URL);
-            })
-            .show();
-        }
+        showLoadFailure(request.getUrl().toString(), "Không kết nối được CPMV Play",
+            "Kiểm tra kết nối mạng rồi thử lại.", true);
+      }
+
+      @Override
+      public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
+        if (!request.isForMainFrame()) return;
+        int status = response.getStatusCode();
+        boolean temporary = status >= 500 || status == 429;
+        showLoadFailure(request.getUrl().toString(),
+            temporary ? "Máy chủ CPMV Play tạm gián đoạn" : "Không tải được trang",
+            temporary ? "Dịch vụ chưa sẵn sàng. Hãy thử lại sau. (HTTP " + status + ")"
+                : "Không mở được trang này. Hãy thử lại. (HTTP " + status + ")", false);
       }
     });
 
