@@ -30,7 +30,7 @@ test('the report shows only a support address and a close button', () => {
   assert.equal((report.match(/<button\b/g) || []).length, 1);
 });
 
-test('the footer and More show only about and help, with no install or report actions', () => {
+test('the footer keeps about and help without a More tab or install and report actions', () => {
   const { renderShell, SupportPage } = require('../dist/render-web.cjs');
   const { createElement } = require('react');
   const { renderToStaticMarkup } = require('react-dom/server');
@@ -41,7 +41,7 @@ test('the footer and More show only about and help, with no install or report ac
   assert.deepEqual([...footer.matchAll(/data-view="([^"]+)"/g)].map(match => match[1]), ['about', 'help']);
   assert.doesNotMatch(footer, /github|data-action="report"|install/i);
   assert.doesNotMatch(shell.split('</header>')[0], /install-app|install-button/);
-  assert.match(shell, /data-view="more"/);
+  assert.doesNotMatch(shell, /data-view="more"/);
   const more = renderToStaticMarkup(createElement(SupportPage, { section: 'more', browser: true }));
   assert.deepEqual([...more.matchAll(/data-view="([^"]+)"/g)].map(match => match[1]), ['about', 'help']);
   assert.doesNotMatch(more, /data-action="report"|github|apk|install/i);

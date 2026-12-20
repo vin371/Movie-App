@@ -76,6 +76,7 @@ class Phim4kProvider extends BaseProvider {
         items: (s.server_data || s.items || []).map((e) => ({
           name: e.name,
           slug: e.slug,
+          thumbnail: e.thumbnail || e.thumb_url,
           filename: e.filename || '',
           m3u8: e.link_m3u8 || e.m3u8 || extractUrlParam(e.link_embed || e.embed) || null,
           embed: e.link_embed || e.embed || null

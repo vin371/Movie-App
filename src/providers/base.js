@@ -189,6 +189,7 @@ class BaseProvider {
           title: e.name && /tập|ep/i.test(e.name) ? e.name : `Tập ${num}`,
           season: 1,
           episode: num,
+          thumbnail: e.thumbnail && mediaUrl(mapImageUrl(e.thumbnail, this.cfg.cdnImage || this.cfg.siteUrl)),
           released: new Date().toISOString()
         };
       });

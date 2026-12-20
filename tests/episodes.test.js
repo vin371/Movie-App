@@ -39,11 +39,11 @@ test('10,000 episodes render only 25; saved episode opens its correct page and s
   const html = f.elements.get('episode-browser').innerHTML;
   assert.equal((html.match(/class="episode-chip[ "]/g) || []).length, 25);
   assert.match(html, /is-current[^]*data-id="ep9876" aria-current="true"/);
-  assert.match(html, /data-index="395" aria-pressed="true"/);
+  assert.match(html, /<option value="395" selected="">/);
   assert.match(html, /Tập 9876/);
   assert.doesNotMatch(html, /episode-grid/);
   f.run('renderEpisodes(999999)');
-  assert.match(f.elements.get('episode-browser').innerHTML, /data-index="399" aria-pressed="true"/);
+  assert.match(f.elements.get('episode-browser').innerHTML, /<option value="399" selected="">/);
   assert.doesNotMatch(html, /data-action="episode-(prev|next)"/);
 });
 

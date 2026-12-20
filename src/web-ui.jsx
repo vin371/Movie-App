@@ -600,7 +600,7 @@ export function Notice({ message }) {
 }
 
 export function EpisodePicker({
-  videos, last, pages, page, onJump, player, seasons, season, onSeason, progress, audioModes, selectedAudio, audioError, onAudio, artwork
+  videos, last, pages, page, onJump, onRange, jumpId, player, seasons, season, onSeason, progress, audioModes, selectedAudio, audioError, onAudio, artwork
 }) {
   const start = page * 25;
   return <div className={player ? 'episode-panel' : 'detail-episode-panel'}>
@@ -621,23 +621,26 @@ export function EpisodePicker({
         {!player && audioError && <Button className="secondary" data-action="audio-retry">Thử tải bản tiếng</Button>}
       </div>
     </div>
-    {pages > 1 && <>
-      <form className="episode-tools" onSubmit={onJump}>
-        <label>Đến tập <input name="episode-number" type="number" inputMode="numeric" min="1" max={Math.max(videos.length, Number(videos[videos.length - 1]?.episode) || 0)} required /></label>
-        <Button className="secondary" type="submit">Đi</Button>
-      </form>
-      <div className="episode-ranges" aria-label="Khoảng tập">
-        {Array.from({ length: pages }, (_, i) => <Button key={i} className="secondary" data-action={player ? 'player-range' : 'episode-range'} data-index={i} aria-pressed={i === page}>{i * 25 + 1}–{Math.min((i + 1) * 25, videos.length)}</Button>)}
-      </div>
-    </>}
+    {pages > 1 && <form className="episode-tools" onSubmit={onJump}>
+      <select aria-label="Khoảng tập" value={page} onChange={onRange}>
+        {Array.from({ length: pages }, (_, i) => {
+          const first = i * 25;
+          const last = Math.min(first + 25, videos.length) - 1;
+          return <option key={i} value={i}>Tập {videos[first].episode || first + 1}–{videos[last].episode || last + 1}</option>;
+        })}
+      </select>
+      <input name="episode-number" aria-label="Số tập" placeholder="Đến tập" type="text"
+        inputMode="numeric" pattern="[0-9]+" required />
+      <Button className="secondary" type="submit">Đi</Button>
+    </form>}
     <div className={player ? 'episode-list' : 'detail-episode-list'}>{videos.slice(start, start + 25).map((video, index) => {
       const active = video.id === last;
       const saved = progress?.[video.id];
       const number = video.episode || String(video.title || '').match(/\d+/)?.[0] || start + index + 1;
       const title = video.title && !/^(?:tập|ep\.?)[\s.]*\d+$/i.test(video.title.trim()) ? video.title : `Tập ${number}`;
       const metadata = episodeWatchLabel(video.runtime, saved);
-      return <Pressable key={video.id} className={`episode-chip${active ? ' is-current' : ''}`} data-action={player ? 'player-episode' : 'streams'} data-id={video.id} aria-current={active || undefined}>
-        <EpisodeArt key={artwork} artwork={artwork} number={number} progress={saved} live={player && active} />
+      return <Pressable key={video.id} className={`episode-chip${active ? ' is-current' : ''}${video.id === jumpId ? ' is-jump-target' : ''}`} data-jump-target={video.id === jumpId || undefined} data-action={player ? 'player-episode' : 'streams'} data-id={video.id} aria-current={active || undefined}>
+        <EpisodeArt key={JSON.stringify([video.thumbnail, artwork])} thumbnail={video.thumbnail} artwork={artwork} number={number} progress={saved} live={player && active} />
         <span className="episode-row-main"><strong>{title}</strong>
           <span className="episode-meta-row">
             <small className="episode-watch-label" data-runtime={video.runtime} hidden={!metadata}>{metadata}</small>
@@ -658,13 +661,14 @@ export function episodeWatchLabel(runtime, progress) {
   return [length, status].filter(Boolean).join(' · ');
 }
 
-function EpisodeArt({ artwork, number, progress, live }) {
-  const [failed, setFailed] = useState(false);
+function EpisodeArt({ thumbnail, artwork, number, progress, live }) {
+  const [failedCount, setFailedCount] = useState(0);
+  const image = [...new Set([thumbnail, artwork].filter(Boolean))][failedCount];
   const duration = progress?.duration > 0 ? progress.duration : 1;
   const position = progress?.completed ? duration : progress?.position || 0;
   return <span className="episode-art">
     <span className="episode-number" aria-hidden="true">{String(number).padStart(2, '0')}</span>
-    {artwork && !failed && <img className="episode-thumb" src={artwork} alt="" loading="lazy" onError={() => setFailed(true)} />}
+    {image && <img key={image} className="episode-thumb" src={image} alt="" loading="lazy" onError={() => setFailedCount(count => count + 1)} />}
     {(live || position > 0) && <progress className="episode-watch-bar" max={duration} value={position} hidden={!position} aria-label="Tiến độ xem" />}
   </span>;
 }

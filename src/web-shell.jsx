@@ -59,7 +59,6 @@ export function Shell() {
     <Pressable data-view="search"><span className="tab-icon"><Icon name="search" /></span>Tìm kiếm</Pressable>
     <Pressable data-view="resume"><span className="tab-icon"><Icon name="play" /></span>Xem tiếp</Pressable>
     <Pressable data-view="library"><span className="tab-icon"><Icon name="bookmark" /><span className="library-count" data-library-count aria-hidden="true" hidden /></span>Tủ phim</Pressable>
-    <Pressable data-view="more"><span className="tab-icon"><Icon name="more" /></span>Thêm</Pressable>
   </nav>
   <dialog className="player-dialog support-dialog" id="support-dialog" aria-labelledby="support-title">
     <div className="section-head"><h2 id="support-title">CPMV Play</h2><Button className="secondary" data-action="close-player-dialog">Đóng</Button></div>

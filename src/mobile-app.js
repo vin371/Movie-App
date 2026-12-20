@@ -147,7 +147,7 @@ function playbackId(movie) {
   return movie.type === 'series' ? episodeVideos().find(video => video?.id)?.id || movie.id : movie.id;
 }
 
-function renderEpisodes(page, player = false, requestedSeason) {
+function renderEpisodes(page, player = false, requestedSeason, jumpId) {
   const target = document.getElementById(player ? 'player-episodes' : 'episode-browser');
   if (!target || !hasEpisodePicker(state.current)) return;
   const all = episodeVideos();
@@ -167,26 +167,28 @@ function renderEpisodes(page, player = false, requestedSeason) {
     event.preventDefault();
     const input = event.currentTarget.elements['episode-number'];
     const number = Number(input.value);
-    const episode = videos.find(video => Number(video.episode) === number) ||
-      (videos.every(video => !video.episode) ? videos[number - 1] : null);
-    if (!episode) {
+    const index = videos.findIndex((video, position) => (Number(video.episode) || position + 1) === number);
+    if (index < 0) {
       input.setCustomValidity('Không có số tập này trong mùa đã chọn.');
       input.reportValidity();
       input.setCustomValidity('');
       return;
     }
-    if (player) switchPlayerEpisode(episode.id);
-    else streams(episode.id, true, true);
+    renderEpisodes(Math.floor(index / 25), player, season, videos[index].id);
   };
   show(target, UI.EpisodePicker, {
-    videos, last, pages, page: currentPage, onJump, player, seasons, season, progress: progress?.episodes,
+    videos, last, pages, page: currentPage, onJump, jumpId, player,
+    onRange: event => renderEpisodes(Number(event.target.value), player, season), seasons, season, progress: progress?.episodes,
     artwork: state.current.background || state.current.poster,
     audioModes: state.audioModes, selectedAudio: state.selectedAudio, audioError: state.audioError, onAudio: selectAudio,
     onSeason: event => renderEpisodes(0, player, Number(event.target.value))
   });
-  const activeRange = target.querySelector('.episode-ranges [aria-pressed=true]');
-  const ranges = activeRange?.parentElement;
-  if (ranges) ranges.scrollLeft += activeRange.getBoundingClientRect().left - ranges.getBoundingClientRect().left - 4;
+  if (jumpId) {
+    const row = target.querySelector('[data-jump-target="true"]');
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    return;
+  }
   const episodeList = target.querySelector('.episode-list');
   const activeEpisode = episodeList?.querySelector('[aria-current="true"]');
   if (activeEpisode && episodeList.scrollHeight > episodeList.clientHeight) {
@@ -199,7 +201,10 @@ function episodeVideos() {
   if (movie?.type !== 'series') return [];
   const videos = new Map();
   for (const video of [...(movie.videos || []), ...(movie.audioVersions || []).flatMap(version => version.videos || [])]) {
-    if (video?.id && !videos.has(video.id)) videos.set(video.id, video);
+    if (!video?.id) continue;
+    const existing = videos.get(video.id);
+    if (!existing) videos.set(video.id, video);
+    else if (!existing.thumbnail && video.thumbnail) videos.set(video.id, { ...existing, thumbnail: video.thumbnail });
   }
   return [...videos.values()].sort((a, b) => ((Number(a.season) || 1) - (Number(b.season) || 1)) ||
     ((Number(a.episode) || 0) - (Number(b.episode) || 0)));
@@ -1415,18 +1420,10 @@ document.addEventListener('click', event => {
     panel.hidden = !panel.hidden;
     button.setAttribute('aria-expanded', String(!panel.hidden));
   }
-  else if (action === 'episode-range') {
-    renderEpisodes(Number(index), false, state.detailSeason);
-    document.querySelector('.episode-ranges [aria-pressed=true]')?.focus({preventScroll:true});
-  }
   else if (action === 'streams') streams(id, true, true);
   else if (action === 'play') play(Number(index));
   else if (action === 'player-episode') {
     switchPlayerEpisode(id);
-  }
-  else if (action === 'player-range') {
-    renderEpisodes(Number(index), true, state.playerSeason);
-    document.querySelector('#player-episodes .episode-ranges [aria-pressed=true]')?.focus({ preventScroll: true });
   }
   else if (action === 'player-neighbor') {
     const videos = episodeVideos();

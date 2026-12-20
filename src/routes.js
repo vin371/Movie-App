@@ -10,6 +10,7 @@ const { router: hlsRouter, getBaseUrl, b64e } = require('./hls-proxy');
 const { buildManifest, enabledProviders } = require('./manifest');
 const { createMovieSearch } = require('./movie-search');
 const { loadMovieInfo } = require('./movie-info');
+const { withEpisodeArtwork } = require('./episode-artwork');
 const { cdnVideoUrl } = require('./media-cdn');
 
 // ---------- Khởi tạo provider ----------
@@ -303,7 +304,10 @@ router.get('/meta/:type/:id.json', async (req, res) => {
     if (!d) return res.status(404).json({ err: 'not found' });
     const legacySeries = req.query.web !== '1' && type === 'series' && d.type !== 'series';
     const meta = parsed.provider.buildMeta(legacySeries ? { ...d, type: 'series' } : d, { withVideos: true });
-    return res.json({ meta, cacheMaxAge: 1800 });
+    const result = req.query.web === '1' && meta.type === 'series'
+      ? await withEpisodeArtwork(meta, d.imdbId)
+      : meta;
+    return res.json({ meta: result, cacheMaxAge: 1800 });
   }
 
   // IMDb ID -> trả nguyên meta Cinemeta (dùng khi app chưa có Cinemeta)

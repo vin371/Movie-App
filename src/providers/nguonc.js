@@ -93,6 +93,7 @@ class NguoncProvider extends BaseProvider {
         items: (s.items || s.server_data || []).map((e) => ({
           name: e.name,
           slug: e.slug,
+          thumbnail: e.thumbnail || e.thumb_url,
           m3u8: e.m3u8 || null,
           embed: e.embed || null
         }))
