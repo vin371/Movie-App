@@ -970,3 +970,56 @@ button .icon { width: 18px; height: 18px; }
 @keyframes reveal-feed-status { to { visibility: visible; } }
 
 .detail-page > .page-back-row { padding-inline: var(--gutter); max-width: 1440px; margin-inline: auto; }
+
+/* Installed apps: leave the regular browser and movie detail layouts alone. */
+@media (max-width: 720px) {
+  #cpmv-shell:is([data-mode="android"], [data-mode="pwa"])[data-screen="home"] .hero {
+    min-height: clamp(200px, 56vw, 240px);
+    margin-inline: var(--gutter);
+    border-radius: 16px;
+  }
+  #cpmv-shell:is([data-mode="android"], [data-mode="pwa"])[data-screen="home"] .hero::after {
+    background: linear-gradient(0deg, #101014 0%, #101014ed 22%, #101014bb 60%, #10101422 100%);
+  }
+  #cpmv-shell:is([data-mode="android"], [data-mode="pwa"])[data-screen="home"] .hero-content {
+    padding: 16px 0;
+  }
+  #cpmv-shell:is([data-mode="android"], [data-mode="pwa"])[data-screen="home"] .hero h1 {
+    font-size: clamp(23px, 6vw, 28px);
+    line-height: 1.12;
+    margin: 0 0 6px;
+    overflow-wrap: anywhere;
+    -webkit-line-clamp: 2;
+  }
+  #cpmv-shell:is([data-mode="android"], [data-mode="pwa"])[data-screen="home"] .hero .meta-line {
+    flex-wrap: nowrap;
+    gap: 8px;
+    font-size: 12px;
+  }
+  #cpmv-shell:is([data-mode="android"], [data-mode="pwa"])[data-screen="home"] .hero .meta-line span {
+    flex-shrink: 0;
+  }
+  #cpmv-shell:is([data-mode="android"], [data-mode="pwa"])[data-screen="home"] .hero .meta-line span + span {
+    min-width: 0;
+    flex-shrink: 1;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  #cpmv-shell:is([data-mode="android"], [data-mode="pwa"])[data-screen="home"] .hero-copy {
+    display: none;
+  }
+  #cpmv-shell:is([data-mode="android"], [data-mode="pwa"])[data-screen="home"] .hero .actions {
+    margin-top: 10px;
+  }
+  #cpmv-shell:is([data-mode="android"], [data-mode="pwa"])[data-screen="home"] .home-content {
+    margin-top: 12px;
+  }
+  #cpmv-shell:is([data-mode="android"], [data-mode="pwa"])[data-screen="home"] .home-categories {
+    margin-block: 0 8px;
+    gap: 8px;
+  }
+  #cpmv-shell:is([data-mode="android"], [data-mode="pwa"])[data-screen="home"] .home-content .section-head {
+    margin-top: 14px;
+  }
+}

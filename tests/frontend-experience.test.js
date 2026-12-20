@@ -51,3 +51,10 @@ test('Android handles HTTP errors only for the main frame', () => {
   const java = fs.readFileSync('android/app/src/main/java/com/vietstream/mobile/MainActivity.java', 'utf8');
   assert.match(java, /void onReceivedHttpError[\s\S]*?request\.isForMainFrame\(\)/);
 });
+
+test('the compact Discover banner is scoped to installed app modes', () => {
+  const css = fs.readFileSync('src/mobile-app.css', 'utf8');
+  const compact = css.match(/#cpmv-shell:is\(\[data-mode="android"\], \[data-mode="pwa"\]\)\[data-screen="home"\] \.hero \{([^}]*)\}/)?.[1];
+  assert.ok(compact, 'Android/PWA Discover has its own banner rules');
+  assert.match(compact, /min-height:\s*clamp\(200px,\s*56vw,\s*240px\)/);
+});
