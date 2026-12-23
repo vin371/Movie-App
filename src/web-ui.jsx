@@ -337,7 +337,13 @@ export function ContinueShelf({ entries, page = false, history = false, removePr
   </section>;
 }
 
-export function Home({ movie, feeds, entries, removeProgress }) {
+export function Home({ movie, feeds, nowPlaying, entries, removeProgress }) {
+  const [cinema, setCinema] = useState(feeds.nowPlaying);
+  useEffect(() => {
+    let active = true;
+    nowPlaying?.then(feed => { if (active && feed.page.items.length) setCinema(feed); });
+    return () => { active = false; };
+  }, [nowPlaying]);
   return <>
     {movie && <section className="hero" aria-label="Phim nổi bật">
       {(movie.background || movie.poster) && <img className="hero-image" src={movie.background || movie.poster} alt="" fetchpriority="high" />}
@@ -357,10 +363,11 @@ export function Home({ movie, feeds, entries, removeProgress }) {
         {[['new', 'Phim mới'], ['movies', 'Phim lẻ'], ['cinema', 'Chiếu rạp'], ['series', 'Thể loại']].map(([view, name]) =>
           <Button key={view} className="secondary" data-view={view}>{name}</Button>)}
       </nav>
+      {cinema && <MovieRail id="now-playing" title="Phim đang chiếu" source={cinema} view="cinema" />}
       <MovieRail id="shows" title="Phim bộ mới cập nhật" source={feeds.shows} view="series" eagerCount={3} />
       <MovieRail id="latest" title="Phim mới cập nhật" source={feeds.latest} view="new" />
       <MovieRail id="movies" title="Phim lẻ" source={feeds.movies} view="movies" />
-      <MovieRail id="cinema" title="Phim chiếu rạp" source={feeds.cinema} view="cinema" />
+      <MovieRail id="cinema" title="Phim chiếu rạp · Đã có bản online" source={feeds.cinema} view="cinema-online" />
     </div>
   </>;
 }
@@ -378,6 +385,46 @@ export function CatalogPage({ title, subtitle, items, empty, local = false, grid
 export function PagedCatalog({ title, source, empty }) {
   const feed = useCatalogFeed(source);
   return <><CatalogPage title={title} items={feed.page.items} empty={empty} /><FeedEnd feed={feed} /></>;
+}
+
+export function CinemaCatalog({ source, online = false }) {
+  const feed = useCatalogFeed(source);
+  return <><div className="page"><div className="actions" aria-label="Chọn danh sách chiếu rạp">
+    <Button className={online ? 'secondary' : 'primary'} data-view="cinema" aria-pressed={!online}>Đang chiếu</Button>
+    <Button className={online ? 'primary' : 'secondary'} data-view="cinema-online" aria-pressed={online}>Đã có bản online</Button>
+  </div>{!online && <Pressable className="browse-link" data-view="about">Nguồn dữ liệu TMDB · Giới thiệu</Pressable>}</div>
+  <CatalogPage title={online ? 'Phim chiếu rạp' : 'Phim đang chiếu'} subtitle={online ? 'Danh sách phim có nguồn online' : 'Danh sách tại Việt Nam · TMDB'} items={feed.page.items} empty={online ? 'Chưa tải được danh sách online.' : 'Chưa tải được danh sách đang chiếu. Bạn vẫn có thể xem phim có bản online.'} />
+  <FeedEnd feed={feed} /></>;
+}
+
+export function CinemaDetail({ movie, android = false }) {
+  const [showTrailer, setShowTrailer] = useState(false);
+  const trailerId = /^[A-Za-z0-9_-]{11}$/.test(movie.trailerId || '') ? movie.trailerId : null;
+  const youtube = trailerId && 'https://www.youtube.com/watch?v=' + trailerId;
+  return <div className="page detail-page">
+    <PageBack />
+    <div className="detail-intro">
+      <h1>{movie.name}</h1>
+      <div className="meta-line"><span>Chiếu rạp</span><span>{movie.runtime}</span></div>
+      <div className="actions">
+        {movie.onlineId && <Button className="primary" data-action="detail" data-type="movie" data-id={movie.onlineId}><Icon name="play" />Xem phim</Button>}
+        {trailerId && (android
+          ? <a className={movie.onlineId ? 'secondary' : 'primary'} href={youtube} target="_blank" rel="noopener noreferrer" data-action="external-trailer" data-id={trailerId}>Xem trailer</a>
+          : <Button className={movie.onlineId ? 'secondary' : 'primary'} onPress={() => setShowTrailer(x => !x)}><Icon name="play" />{showTrailer ? 'Đóng trailer' : 'Xem trailer'}</Button>)}
+        <LibraryButton movie={movie} />
+      </div>
+      {!movie.onlineId && <Notice message="Chưa tìm thấy bản online phù hợp." />}
+      {!trailerId && <Notice message="Chưa có trailer chính thức." />}
+      {showTrailer && trailerId && <section aria-label="Trailer chính thức">
+        <iframe title={'Trailer ' + movie.name} src={'https://www.youtube-nocookie.com/embed/' + trailerId} style={{width:'100%',aspectRatio:'16/9',minHeight:200,border:0,maxWidth:900}} allowFullScreen allow="encrypted-media; picture-in-picture" />
+        <p><a href={youtube} target="_blank" rel="noopener noreferrer">Mở trailer trên YouTube</a></p>
+      </section>}
+    </div>
+    <div className="detail-content">
+      <div className="detail-main">{movie.poster && <Poster src={movie.poster} className="cinema-detail-poster" />}</div>
+      <aside className="detail-info"><h2>Nội dung</h2><p>{movie.description}</p><section className="movie-facts"><MovieFacts movie={movie} extra={{released:movie.released}} /></section></aside>
+    </div>
+  </div>;
 }
 
 const seriesFields = [
@@ -500,7 +547,7 @@ export function SupportPage({ section }) {
       <Button className="secondary" data-view="about">Giới thiệu</Button>
       <Button className="secondary" data-view="help">Trợ giúp</Button>
     </div>}
-    {section === 'about' && <p>CPMV Play giúp bạn tìm phim, lưu Tủ phim và xem tiếp. Tủ phim và tiến độ xem được lưu riêng trên từng trình duyệt hoặc bản cài.</p>}
+    {section === 'about' && <><p>CPMV Play giúp bạn tìm phim, lưu Tủ phim và xem tiếp. Tủ phim và tiến độ xem được lưu riêng trên từng trình duyệt hoặc bản cài.</p><p>Dữ liệu phim rạp: <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer"><img src="/pwa/tmdb-logo.svg" alt="TMDB" className="tmdb-credit-logo" /></a></p><p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p></>}
     {section === 'help' && <p>Nếu một nguồn không phát, hãy thử lại hoặc chọn nguồn khác. Nếu cần liên hệ hỗ trợ, chọn Báo lỗi trong trình phát.</p>}
   </div>;
 }

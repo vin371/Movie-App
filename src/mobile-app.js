@@ -317,7 +317,8 @@ function setView(view, push = true) {
   if (shell) shell.dataset.screen = view;
   const request = state.viewRequest = (state.viewRequest || 0) + 1;
   const tabs = [...document.querySelectorAll('nav [data-view]')];
-  if (tabs.some(button => button.dataset.view === view)) state.activeTab = view;
+  if (view === 'cinema-online') state.activeTab = 'cinema';
+  else if (tabs.some(button => button.dataset.view === view)) state.activeTab = view;
   tabs.forEach(button => {
     const active = button.dataset.view === state.activeTab;
     button.classList.toggle('active', active);
@@ -422,18 +423,25 @@ async function home(push = true) {
     shows: ['series', 'kkphim-phim-bo'],
     cinema: ['movie', 'kkphim-chieu-rap']
   };
+  // Start cinema in parallel, but do not delay the existing home if TMDB is slow.
+  const nowPlaying = loadCinema().then(cinemaFeed).catch(() => cinemaFeed([]));
   const results = await Promise.all(Object.entries(configs).map(async ([key, [type, id]]) =>
     [key, catalogFeed(type, id, await catalog(type, id).catch(() => []))]));
   if (request !== state.viewRequest) return;
   const feeds = Object.fromEntries(results);
   state.items = results.flatMap(([, feed]) => feed.page.items);
   if (!state.items.length) {
-    renderPage(UI.PageError, { message: 'Hiện chưa tải được danh sách phim.' });
-    return;
+    const current = await nowPlaying;
+    if (request !== state.viewRequest) return;
+    if (!current.page.items.length) {
+      renderPage(UI.PageError, { message: 'Hiện chưa tải được danh sách phim.' });
+      return;
+    }
+    feeds.nowPlaying = current;
   }
   renderPage(UI.Home, {
     movie: state.items.find(item => item.background) || state.items[0],
-    feeds, entries: continueEntries().slice(0, 8), removeProgress
+    feeds, nowPlaying, entries: continueEntries().slice(0, 8), removeProgress
   });
 }
 
@@ -452,7 +460,37 @@ async function openCatalog(view, title, provider, push) {
 
 const movies = (push = true) => openCatalog('movies', 'Phim lẻ', 'kkphim-phim-le', push);
 const newest = (push = true) => openCatalog('new', 'Phim mới', 'kkphim-phim-le', push);
-const cinema = (push = true) => openCatalog('cinema', 'Chiếu rạp', 'kkphim-chieu-rap', push);
+const cinemaFeed = items => ({ page: { items, offset: items.length, more: false } });
+async function loadCinema() {
+  const result = await api('/api/cinema');
+  return Array.isArray(result.items) ? result.items : [];
+}
+async function cinema(push = true) {
+  const request = setView('cinema', push);
+  status('Đang tải phim chiếu rạp…');
+  try {
+    const items = await loadCinema();
+    if (request !== state.viewRequest) return;
+    state.items = items;
+    renderPage(UI.CinemaCatalog, { source: cinemaFeed(items) });
+  } catch {
+    if (request !== state.viewRequest) return;
+    renderPage(UI.CinemaCatalog, { source: cinemaFeed([]) });
+  }
+}
+async function cinemaOnline(push = true) {
+  const request = setView('cinema-online', push);
+  status('Đang tải phim…');
+  try {
+    const items = await catalog('movie', 'kkphim-chieu-rap');
+    if (request !== state.viewRequest) return;
+    state.items = items;
+    renderPage(UI.CinemaCatalog, { online: true, source: catalogFeed('movie', 'kkphim-chieu-rap', items) });
+  } catch {
+    if (request !== state.viewRequest) return;
+    renderPage(UI.CinemaCatalog, { online: true, source: cinemaFeed([]) });
+  }
+}
 const followed = () => readStored('vietstream-following', []);
 let seriesFilters = {};
 const seriesFeeds = new Map();
@@ -700,6 +738,20 @@ async function runSearch(query) {
 }
 
 async function detail(type, id, push = true, resumeId = null, fromShare = false) {
+  if (/^tmdb_\d+$/.test(id)) {
+    const request = setView('detail', push);
+    status('Đang tải thông tin phim chiếu rạp…');
+    try {
+      const movie = await api('/api/cinema/' + id.slice(5));
+      if (request !== state.viewRequest) return;
+      state.current = movie;
+      state.lastDetail = { type: 'movie', id };
+      renderPage(UI.CinemaDetail, { movie, android: appMode === 'android' && typeof window.VietStreamAndroid?.openTrailer === 'function' });
+    } catch {
+      if (request === state.viewRequest) renderPage(UI.PageError, { message: 'Chưa tải được thông tin phim chiếu rạp.' });
+    }
+    return;
+  }
   const request = resumeId && !fromShare && state.view !== 'detail' && !push ? ++state.viewRequest : setView('detail', push);
   status('Đang tải chi tiết phim...');
   try {
@@ -1368,7 +1420,7 @@ async function copySupport() {
   }
 }
 
-const views = { home, new: newest, movies, series, cinema, watched, resume, search, library,
+const views = { home, new: newest, movies, series, cinema, 'cinema-online': cinemaOnline, watched, resume, search, library,
   about: push => infoView('about', push), help: push => infoView('help', push),
   more: push => infoView('more', push) };
 
@@ -1386,6 +1438,12 @@ document.addEventListener('click', event => {
     return;
   }
   if (action === 'detail') detail(type, id);
+  else if (action === 'external-trailer') {
+    if (/^[A-Za-z0-9_-]{11}$/.test(id) && window.VietStreamAndroid?.openTrailer) {
+      event.preventDefault();
+      window.VietStreamAndroid.openTrailer(id);
+    }
+  }
   else if (action === 'share-title') shareTitle();
   else if (action === 'report') openReport();
   else if (action === 'copy-support') copySupport();

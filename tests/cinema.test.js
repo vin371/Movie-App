@@ -1,0 +1,77 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+test('cinema feeds use Vietnam and deduplicate safe TMDB movies with no future releases', async () => {
+  const { createCinema } = require('../src/cinema');
+  let calls = 0;
+  const cinema = createCinema({ token: 'test', today: () => '2026-12-23', request: async url => {
+    calls++;
+    assert.match(url, /region=VN/);
+    assert.match(url, /language=vi-VN/);
+    return { results: [{id: 42,title:'Phim',release_date:'2026-12-21'}, {id:42,title:'Duplicate',release_date:'2026-12-21'},{id:43,title:'Later',release_date:'2026-12-24'}] };
+  }});
+  assert.deepEqual((await cinema.list()).map(x=>x.id), ['tmdb_42']);
+  await cinema.list();
+  assert.equal(calls,1);
+});
+test('trailer chooses official Vietnamese YouTube video only, rejecting unsafe IDs', () => {
+  const { selectTrailer } = require('../src/cinema');
+  const video = (key,lang,official=true) => ({key,iso_639_1:lang,official,type:'Trailer',site:'YouTube'});
+  assert.equal(selectTrailer([video('English____','en'),video('Vietnam____','vi'),video('NoOfficial_','vi',false),video('https://bad','vi')]), 'Vietnam____');
+  assert.equal(selectTrailer([video('NoOfficial_','vi',false)]), null);
+});
+test('missing token returns no cinema movies without network requests', async () => {
+  const { createCinema } = require('../src/cinema');
+  const cinema = createCinema({token:'',request:()=>{throw Error('called')}});
+  assert.deepEqual(await cinema.list(), []);
+});
+test('online matching requires exact IMDb identity and actual returned source', async () => {
+  const { matchOnline } = require('../src/cinema');
+  const provider = {prefix:'kk_',search:async()=>[{slug:'wrong',type:'movie',imdbId:'tt999'},{slug:'exact',type:'movie',imdbId:'tt123'}], streamsFromSlug:async slug=>slug==='exact'?[{url:'https://example.com/movie.m3u8'}]:[]};
+  assert.equal(await matchOnline({name:'A',imdbId:'tt123'},[provider]),'kk_exact');
+  assert.equal(await matchOnline({name:'A',imdbId:'tt456'},[provider]),null);
+  provider.streamsFromSlug = async()=>[];
+  assert.equal(await matchOnline({name:'A',imdbId:'tt123'},[provider]),null);
+});
+test('cinema detail never offers film playback without a matched online source',()=>{
+  const { createElement } = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { CinemaDetail, CinemaCatalog } = require('../dist/render-web.cjs');
+  const movie={id:'tmdb_42',name:'Phim mới',trailerId:'Vietnam____'};
+  const html=renderToStaticMarkup(createElement(CinemaDetail,{movie,android:true}));
+  assert.match(html,/Xem trailer/);
+  assert.match(html,/youtube\.com\/watch\?v=Vietnam____/);
+  assert.doesNotMatch(html,/Xem phim/);
+  assert.match(renderToStaticMarkup(createElement(CinemaDetail,{movie:{...movie,trailerId:null,onlineId:'kk_exact'}})),/Xem phim/);
+  const catalog=renderToStaticMarkup(createElement(CinemaCatalog,{source:{page:{items:[],more:false}}}));
+  assert.match(catalog,/Đang chiếu/);
+  assert.match(catalog,/Đã có bản online/);
+});
+
+test('existing home catalogue renders without waiting for the independent cinema request', async () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const body = fs.readFileSync(require.resolve('../src/mobile-app.js'), 'utf8');
+  const snippet = body.slice(body.indexOf('async function home('), body.indexOf('async function openCatalog('));
+  let rendered;
+  const item = { id:'kk_movie',name:'Phim online',type:'movie' };
+  const ctx = { setView:()=>1, status:()=>{}, state:{viewRequest:1}, catalog:async()=>[item],
+    catalogFeed:(type,id,items)=>({page:{items}}), cinemaFeed:items=>({page:{items}}),
+    loadCinema:()=>new Promise(()=>{}), renderPage:(_component,props)=>{rendered=props}, UI:{Home:'Home'},
+    continueEntries:()=>[], removeProgress:()=>{} };
+  const home = vm.runInNewContext(snippet+';home',ctx);
+  const result = await Promise.race([home(false).then(()=>true),new Promise(resolve=>setTimeout(()=>resolve(false),50))]);
+  assert.equal(result,true);
+  assert.equal(rendered.movie.id,'kk_movie');
+});
+
+test('TMDB credit identifies the official source and is reachable from Cinema on phones', () => {
+  const {createElement} = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const {CinemaCatalog,SupportPage} = require('../dist/render-web.cjs');
+  const html = renderToStaticMarkup(createElement(CinemaCatalog,{source:{page:{items:[],more:false}}}));
+  assert.match(html,/data-view="about"/);
+  const about = renderToStaticMarkup(createElement(SupportPage,{section:'about'}));
+  assert.match(about,/tmdb-logo\.svg/);
+  assert.match(about,/not endorsed or certified by TMDB/);
+});

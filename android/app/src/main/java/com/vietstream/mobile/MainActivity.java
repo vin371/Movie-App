@@ -11,6 +11,7 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.speech.RecognizerIntent;
 import android.speech.RecognitionListener;
 import android.speech.SpeechRecognizer;
@@ -27,6 +28,10 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import androidx.webkit.JavaScriptReplyProxy;
 import androidx.webkit.WebMessageCompat;
 import androidx.webkit.WebViewCompat;
@@ -56,6 +61,16 @@ public class MainActivity extends Activity {
   private boolean isLocked = false;
   private Runnable hideControlsRunnable;
 
+  private FrameLayout startup;
+  private ProgressBar startupProgress;
+  private TextView startupMessage;
+  private TextView startupPercent;
+  private Button startupRetry;
+  private long startupStarted;
+  private long startupLastLoad;
+  private boolean startupPageFinished;
+  private boolean startupTimedOut;
+  private Runnable startupTick;
   private int retryCount;
   private int navigationVersion;
   private boolean mainFrameFailed;
@@ -206,11 +221,26 @@ public class MainActivity extends Activity {
   protected void onDestroy() {
     voiceReply = null;
     voiceRequest = null;
+    if (startupTick != null && web != null) web.removeCallbacks(startupTick);
     releaseRecognizer();
     super.onDestroy();
   }
 
   public final class PlayerBridge {
+    @JavascriptInterface
+    public void openTrailer(String videoId) {
+      if (videoId == null || !videoId.matches("[A-Za-z0-9_-]{11}")) return;
+      runOnUiThread(() -> {
+        if (web == null || web.getUrl() == null || !safeRetryUrl(web.getUrl()).equals(web.getUrl())) return;
+        try {
+          startActivity(new Intent(Intent.ACTION_VIEW,
+              android.net.Uri.parse("https://www.youtube.com/watch?v=" + videoId)));
+        } catch (ActivityNotFoundException ignored) {
+          android.widget.Toast.makeText(MainActivity.this, "Chưa có ứng dụng mở YouTube.", android.widget.Toast.LENGTH_SHORT).show();
+        }
+      });
+    }
+
     @JavascriptInterface
     public void keepScreenOn(boolean keepOn) {
       runOnUiThread(() -> {
@@ -243,9 +273,109 @@ public class MainActivity extends Activity {
         && (uri.getPort() == -1 || uri.getPort() == 443) ? raw : APP_URL;
   }
 
+  private int dp(int value) {
+    return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics());
+  }
+
+  private void installStartup() {
+    startup = new FrameLayout(this);
+    startup.setBackgroundColor(Color.parseColor("#101014"));
+    startup.setClickable(true);
+    LinearLayout column = new LinearLayout(this);
+    column.setOrientation(LinearLayout.VERTICAL);
+    column.setGravity(Gravity.CENTER);
+    column.setPadding(dp(24), dp(20), dp(24), dp(20));
+    FrameLayout.LayoutParams centered = new FrameLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+    startup.addView(column, centered);
+    ImageView logo = new ImageView(this);
+    logo.setImageResource(R.drawable.ic_launcher);
+    column.addView(logo, new LinearLayout.LayoutParams(dp(64), dp(64)));
+    TextView title = new TextView(this);
+    title.setText("CPMV Play");
+    title.setTextSize(28);
+    title.setTextColor(Color.parseColor("#D8BDFF"));
+    title.setGravity(Gravity.CENTER);
+    column.addView(title);
+    startupMessage = new TextView(this);
+    startupMessage.setTextColor(Color.WHITE);
+    startupMessage.setGravity(Gravity.CENTER);
+    startupMessage.setPadding(0, dp(20), 0, dp(8));
+    column.addView(startupMessage);
+    startupProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+    startupProgress.setMax(100);
+    startupProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#D8BDFF")));
+    column.addView(startupProgress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(12)));
+    startupPercent = new TextView(this);
+    startupPercent.setTextColor(Color.parseColor("#D8BDFF"));
+    startupPercent.setGravity(Gravity.CENTER);
+    column.addView(startupPercent);
+    startupRetry = new Button(this);
+    startupRetry.setText("Thử lại");
+    startupRetry.setOnClickListener(v -> {
+      String url = web.getUrl();
+      startStartup();
+      web.loadUrl(url == null ? APP_URL : safeRetryUrl(url));
+    });
+    column.addView(startupRetry);
+    root.addView(startup, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    startStartup();
+  }
+
+  private boolean isOffline() {
+    android.net.ConnectivityManager manager =
+      (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+    if (manager == null) return false;
+    android.net.Network network = manager.getActiveNetwork();
+    return network == null;
+  }
+
+  private void startStartup() {
+    if (startupTick != null) web.removeCallbacks(startupTick);
+    startupStarted = startupLastLoad = SystemClock.elapsedRealtime();
+    startupTimedOut = false;
+    startupPageFinished = false;
+    startupRetry.setVisibility(View.GONE);
+    startupMessage.setText("Đang kết nối máy chủ…");
+    startupProgress.setProgress(0);
+    startupPercent.setText("0%");
+    startupTick = new Runnable() {
+      @Override public void run() {
+        if (startup == null || isFinishing() || isDestroyed() || startupTimedOut) return;
+        long elapsed = SystemClock.elapsedRealtime() - startupStarted;
+        if (isOffline() || elapsed >= 90000) {
+          startupTimedOut = true;
+          startupMessage.setText(isOffline() ? "Bạn đang mất kết nối mạng." : "Máy chủ phản hồi chậm. Hãy thử lại.");
+          startupRetry.setVisibility(View.VISIBLE);
+          web.stopLoading();
+          return;
+        }
+        startupProgress.setProgress(Math.min(90, (int)(elapsed * 90 / 60000)));
+        startupPercent.setText(startupProgress.getProgress() + "%");
+        if (startupPageFinished) {
+          final int version = navigationVersion;
+          web.evaluateJavascript("(function(){var state=document.documentElement.dataset.cpmvStartup;if(state)return state;var app=document.getElementById('app-content');if(!document.getElementById('cpmv-shell'))return 'missing';if(!app||!app.firstElementChild||app.firstElementChild.classList.contains('loading'))return 'shell';var title=app.querySelector('.page-title');return title&&title.textContent==='Không tải được nội dung'?'failed':'ready';})()", result -> {
+            if (startup == null || startupTimedOut || version != navigationVersion) return;
+            if ("\"ready\"".equals(result) || "\"failed\"".equals(result)) {
+              if ("\"ready\"".equals(result)) startupProgress.setProgress(100);
+              root.removeView(startup);
+              startup = null;
+            } else if ((result == null || "null".equals(result) || "\"missing\"".equals(result)) && SystemClock.elapsedRealtime() - startupLastLoad >= 6000) {
+              startupPageFinished = false;
+              String url = web.getUrl();
+              web.loadUrl(url == null ? APP_URL : safeRetryUrl(url));
+            }
+          });
+        }
+        web.postDelayed(this, 500);
+      }
+    };
+    web.post(startupTick);
+  }
+
   private void showLoadFailure(String rawUrl, String title, String message, boolean automaticRetry) {
     if (mainFrameFailed || isFinishing() || isDestroyed()) return;
     mainFrameFailed = true;
+    if (startup != null) { startupPageFinished = true; return; }
     String retryUrl = safeRetryUrl(rawUrl);
     int version = navigationVersion;
     if (automaticRetry && retryCount++ < 2) {
@@ -290,12 +420,15 @@ public class MainActivity extends Activity {
       @Override
       public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
         navigationVersion++;
+        startupLastLoad = SystemClock.elapsedRealtime();
+        startupPageFinished = false;
         mainFrameFailed = false;
         if (loadError != null && loadError.isShowing()) loadError.dismiss();
       }
 
       @Override
       public void onPageFinished(WebView view, String url) {
+        startupPageFinished = true;
         if (!mainFrameFailed) retryCount = 0;
       }
 
@@ -407,6 +540,7 @@ public class MainActivity extends Activity {
     });
 
     root.addView(web);
+    installStartup();
     setContentView(root);
 
     if (state == null || web.restoreState(state) == null) {

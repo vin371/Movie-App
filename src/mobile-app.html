@@ -15,11 +15,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/mobile-app.css">
+  <link rel="stylesheet" id="startup-main-css" media="print" onload="this.media='all'" href="/mobile-app.css">
   <script src="/pwa/install.js" defer></script>
   <script src="/mobile-app.js" defer></script>
 </head>
 <body>
-  <div id="cpmv-shell"><!-- app-shell --></div>
+  <!-- startup-fragment -->
+  <div id="cpmv-shell" inert><!-- app-shell --></div>
+  <!-- startup-script -->
 </body>
 </html>
