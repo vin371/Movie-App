@@ -40,12 +40,13 @@ test('cinema detail never offers film playback without a matched online source',
   const movie={id:'tmdb_42',name:'Phim mới',trailerId:'Vietnam____'};
   const html=renderToStaticMarkup(createElement(CinemaDetail,{movie,android:true}));
   assert.match(html,/Xem trailer/);
-  assert.match(html,/youtube\.com\/watch\?v=Vietnam____/);
+  assert.match(html,/aria-haspopup="dialog"/);
+  assert.doesNotMatch(html,/<iframe/);
   assert.doesNotMatch(html,/Xem phim/);
   assert.match(renderToStaticMarkup(createElement(CinemaDetail,{movie:{...movie,trailerId:null,onlineId:'kk_exact'}})),/Xem phim/);
   const catalog=renderToStaticMarkup(createElement(CinemaCatalog,{source:{page:{items:[],more:false}}}));
-  assert.match(catalog,/Đang chiếu/);
-  assert.match(catalog,/Đã có bản online/);
+  assert.match(catalog,/Phim chiếu rạp/);
+  assert.doesNotMatch(catalog,/Đã có bản online/);
 });
 
 test('existing home catalogue renders without waiting for the independent cinema request', async () => {
@@ -65,12 +66,13 @@ test('existing home catalogue renders without waiting for the independent cinema
   assert.equal(rendered.movie.id,'kk_movie');
 });
 
-test('TMDB credit identifies the official source and is reachable from Cinema on phones', () => {
+test('TMDB credit is visible directly in Cinema on phones', () => {
   const {createElement} = require('react');
   const {renderToStaticMarkup} = require('react-dom/server');
   const {CinemaCatalog,SupportPage} = require('../dist/render-web.cjs');
   const html = renderToStaticMarkup(createElement(CinemaCatalog,{source:{page:{items:[],more:false}}}));
-  assert.match(html,/data-view="about"/);
+  assert.match(html,/tmdb-logo\.svg/);
+  assert.match(html,/not endorsed or certified by TMDB/);
   const about = renderToStaticMarkup(createElement(SupportPage,{section:'about'}));
   assert.match(about,/tmdb-logo\.svg/);
   assert.match(about,/not endorsed or certified by TMDB/);

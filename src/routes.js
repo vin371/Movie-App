@@ -31,7 +31,7 @@ for (const cfg of enabledProviders()) {
     const mod = require(`./providers/${cfg.id}`);
     providers[cfg.id] = new mod[CTORS[cfg.id]](cfg);
   } catch (e) {
-    console.warn(`[init] Không tải được nguồn ${cfg.id}:`, e.message);
+    console.warn('[provider] INIT_FAILED', cfg.id);
   }
 }
 
@@ -218,13 +218,17 @@ router.get('/stream/:type/:id.json', async (req, res) => {
         }
       }
     }
-  } catch (e) {
-    console.warn('[stream] lỗi:', e.message);
+  } catch {
+    console.warn('[stream] LOOKUP_FAILED', parsed?.provider?.id || 'catalog');
   }
   streams = dedupe(streams.map((s) => wrapProxy(s, base)));
   if (req.query.web === '1') {
     streams = streams.map(source => ({
-      ...source,
+      name: source.name,
+      title: source.title,
+      url: source.url,
+      externalUrl: source.externalUrl,
+      behaviorHints: { bingeGroup: source.behaviorHints?.bingeGroup },
       fallbackUrl: source._fallbackUrl,
       cdnUrl: cdnVideoUrl(source.url, process.env.VIDEO_CDN_SOURCE_ORIGIN, process.env.VIDEO_CDN_ORIGIN)
     }));
@@ -301,7 +305,7 @@ async function catalogSend(req, res) {
   if (!p) return res.json({ metas: [] });
 
   const extra = req._extra || {};
-  if (process.env.DEBUG) console.log('[catalog]', providerId, kind, JSON.stringify(extra));
+
   const key = `cat:${providerId}:${kind}:${type}:${extra.search || ''}|${extra.genre || ''}|${extra.skip || 0}`;
   const metas = await cached(key, 10 * 60 * 1000, () => p.listCatalog(kind, extra));
   const filtered = (metas || [])

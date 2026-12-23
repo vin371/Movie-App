@@ -6,7 +6,10 @@ const app = document.getElementById('app-content');
 const appMode = window.VietStreamAndroid ? 'android'
   : (window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone) ? 'pwa' : 'browser';
 const shellElement = document.getElementById('cpmv-shell');
-if (shellElement) shellElement.dataset.mode = appMode;
+if (shellElement) {
+  shellElement.dataset.mode = appMode;
+  shellElement.dataset.surface = appMode === 'browser' && /^\/web\/?$/.test(window.location?.pathname || '') ? 'web' : 'app';
+}
 const headerSearch = document.getElementById('site-search');
 const headerSearchInput = headerSearch?.elements?.q;
 let searchTimer;
@@ -469,26 +472,14 @@ async function cinema(push = true) {
   const request = setView('cinema', push);
   status('Đang tải phim chiếu rạp…');
   try {
-    const items = await loadCinema();
+    const current = await loadCinema().catch(() => []);
+    const items = current.length ? current : await catalog('movie', 'kkphim-chieu-rap');
     if (request !== state.viewRequest) return;
     state.items = items;
-    renderPage(UI.CinemaCatalog, { source: cinemaFeed(items) });
+    renderPage(UI.CinemaCatalog, { source: current.length ? cinemaFeed(items) : catalogFeed('movie', 'kkphim-chieu-rap', items) });
   } catch {
     if (request !== state.viewRequest) return;
     renderPage(UI.CinemaCatalog, { source: cinemaFeed([]) });
-  }
-}
-async function cinemaOnline(push = true) {
-  const request = setView('cinema-online', push);
-  status('Đang tải phim…');
-  try {
-    const items = await catalog('movie', 'kkphim-chieu-rap');
-    if (request !== state.viewRequest) return;
-    state.items = items;
-    renderPage(UI.CinemaCatalog, { online: true, source: catalogFeed('movie', 'kkphim-chieu-rap', items) });
-  } catch {
-    if (request !== state.viewRequest) return;
-    renderPage(UI.CinemaCatalog, { online: true, source: cinemaFeed([]) });
   }
 }
 const followed = () => readStored('vietstream-following', []);
@@ -746,7 +737,7 @@ async function detail(type, id, push = true, resumeId = null, fromShare = false)
       if (request !== state.viewRequest) return;
       state.current = movie;
       state.lastDetail = { type: 'movie', id };
-      renderPage(UI.CinemaDetail, { movie, android: appMode === 'android' && typeof window.VietStreamAndroid?.openTrailer === 'function' });
+      renderPage(UI.CinemaDetail, { movie });
     } catch {
       if (request === state.viewRequest) renderPage(UI.PageError, { message: 'Chưa tải được thông tin phim chiếu rạp.' });
     }
@@ -843,11 +834,11 @@ async function streams(id, push = true, autoPlay = false, knownSources) {
       play(list.indexOf(preferred), false);
       return;
     }
-    renderPage(UI.SourcesPage, { name: m.name, modes, selected: needsChoice ? '' : state.selectedAudio, retryId: id,
+    renderPage(UI.SourcesPage, { name: m.name, modes, selected: needsChoice ? '' : state.selectedAudio, retryId: id, trailerId: m.trailerId,
       sources: list.map(source => ({ name: source.name, title: source.title, audio: audioMode(source) })) });
   } catch (e) {
     if (state.view !== 'streams' || request !== state.streamRequest) return;
-    renderPage(UI.SourcesPage, { failed: issueText[issueFor(e)], retryId: id });
+    renderPage(UI.SourcesPage, { failed: issueText[issueFor(e)], retryId: id, trailerId: m.trailerId });
   }
 }
 
@@ -856,7 +847,7 @@ function play(index) {
   if (!source) return;
   setView('player', false);
   const series = hasEpisodePicker(state.current);
-  renderPage(UI.PlayerPage, { title: state.current?.name, source: source.name || source.title, series });
+  renderPage(UI.PlayerPage, { title: state.current?.name, source: source.name || source.title, series, trailerId: state.current?.trailerId });
   const wrap = document.getElementById('player-wrap');
   const showControlsTemporarily = () => {
     wrap.classList.add('show-lock');
@@ -907,6 +898,8 @@ function startPlayerSource(id, sources, source) {
   state.selectedAudio = audioMode(source);
   refreshPlayerEpisodes();
   status.hidden = true;
+  const trailer = document.getElementById('player-trailer');
+  if (trailer) trailer.hidden = true;
   document.getElementById('player-source').textContent = source.name || source.title || 'Nguồn phát';
   for (const control of ['player-start', 'player-retry', 'player-external']) document.getElementById(control).hidden = true;
 
@@ -1069,7 +1062,9 @@ function loadVideoSource(video, preferred, statusEl) {
       } catch (error) { backupError = error; }
     }
     if (!isCurrentPlayer()) return;
-    notice(issueText[issueFor(backupError)]);
+    const trailer = document.getElementById('player-trailer');
+    notice(trailer ? 'Chưa phát được phim' : issueText[issueFor(backupError)]);
+    if (trailer) trailer.hidden = false;
     retryButton.hidden = false;
     if (embed) {
       externalLink.href = embed.externalUrl || embed.fallbackUrl;
@@ -1420,7 +1415,7 @@ async function copySupport() {
   }
 }
 
-const views = { home, new: newest, movies, series, cinema, 'cinema-online': cinemaOnline, watched, resume, search, library,
+const views = { home, new: newest, movies, series, cinema, 'cinema-online': cinema, watched, resume, search, library,
   about: push => infoView('about', push), help: push => infoView('help', push),
   more: push => infoView('more', push) };
 
@@ -1438,6 +1433,11 @@ document.addEventListener('click', event => {
     return;
   }
   if (action === 'detail') detail(type, id);
+  else if (action === 'cinema-play' && state.current?.onlineId === id) {
+    state.current = { ...state.current, id };
+    state.selectedAudio = '';
+    streams(id, true, true);
+  }
   else if (action === 'external-trailer') {
     if (/^[A-Za-z0-9_-]{11}$/.test(id) && window.VietStreamAndroid?.openTrailer) {
       event.preventDefault();

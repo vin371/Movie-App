@@ -208,7 +208,7 @@ function createMovieSearch(providers) {
 
   function start() {
     const tick = async () => {
-      try { await warm(); } catch (error) { console.warn('[search] Catalog refresh failed:', error.message); }
+      try { await warm(); } catch { console.warn('[search] CATALOG_REFRESH_FAILED'); }
       setTimeout(tick, 60000).unref();
     };
     void tick();

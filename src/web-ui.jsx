@@ -36,10 +36,11 @@ function LibraryLabel({ saved }) {
   return <><Icon name={saved ? 'check' : 'bookmark'} />{saved ? 'Đã lưu' : 'Lưu phim'}</>;
 }
 
-function LibraryButton({ movie }) {
+function LibraryButton({ movie, compact = false }) {
   const saved = useSyncExternalStore(subscribeLibrary, () => libraryIds, () => emptyLibrary).has(movie.id);
-  return <Button className="secondary" data-action="library-toggle" aria-pressed={saved} data-id={movie.id}>
-    <span className="inline-content"><LibraryLabel saved={saved} /></span>
+  return <Button className={compact ? 'secondary icon-button cinema-save' : 'secondary'} data-action="library-toggle" aria-pressed={saved} data-id={movie.id}
+    aria-label={compact ? 'Lưu phim' : undefined}>
+    {compact ? <Icon name={saved ? 'check' : 'bookmark'} /> : <span className="inline-content"><LibraryLabel saved={saved} /></span>}
   </Button>;
 }
 
@@ -57,7 +58,9 @@ function MovieCard({ item, eager, selection, children }) {
     </div>
     <div className="card-body">
       <div className="card-title">{item.name}</div>
-      <div className="card-info">{item.latestEpisode || item.releaseInfo || item.year || (item.type === 'series' ? 'Phim bộ' : 'Phim lẻ')}</div>
+      {item.cinema
+        ? item.released && <time className="card-info" dateTime={item.released}>{item.released.split('-').reverse().join('/')}</time>
+        : <div className="card-info">{item.latestEpisode || item.releaseInfo || item.year || (item.type === 'series' ? 'Phim bộ' : 'Phim lẻ')}</div>}
     </div>
     </Pressable>
     {!selection && (children || (saved && <ItemActions label={item.name}><Button data-action="library-remove" data-id={item.id}>Bỏ lưu</Button></ItemActions>))}
@@ -192,7 +195,7 @@ function SelectionTools({ selection, items, remove, action }) {
   </>;
 }
 
-function useLongPress(onHold) {
+function useLongPress(onHold, allowMouse = false) {
   const touch = useRef(null);
   const held = useRef(false);
   const clear = () => { clearTimeout(touch.current?.timer); touch.current = null; };
@@ -200,7 +203,7 @@ function useLongPress(onHold) {
   return {
     onPointerDown(event) {
       held.current = false;
-      if (event.pointerType !== 'touch' || event.target.closest('.item-menu')) return;
+      if ((!allowMouse && event.pointerType !== 'touch') || event.button !== 0 || event.target.closest('.item-menu')) return;
       const { clientX, clientY } = event;
       touch.current = { clientX, clientY, timer: setTimeout(() => {
         held.current = true;
@@ -211,7 +214,7 @@ function useLongPress(onHold) {
       const point = touch.current;
       if (point && Math.hypot(event.clientX - point.clientX, event.clientY - point.clientY) > 8) clear();
     },
-    onPointerCancel: clear, onPointerUp: clear,
+    onPointerCancel: clear, onPointerUp: clear, onPointerLeave: clear,
     onContextMenu(event) { if (touch.current || held.current) event.preventDefault(); },
     onClickCapture(event) {
       if (!held.current) return;
@@ -243,10 +246,20 @@ export function UndoNotice({ notice, undo }) {
   return notice && <div className="undo-notice" role="status"><span>{notice}</span><Button className="secondary" onPress={undo}>Hoàn tác</Button></div>;
 }
 
-function ResumeCard({ entry, selection, children }) {
+function ResumeCard({ entry, selection, onOptions }) {
   const id = entry.movie.id;
-  const hold = useLongPress(() => selection?.enter(id));
-  return <div className="continue-item" {...(selection ? hold : {})}>
+  const hold = useLongPress(onOptions || (() => {}), true);
+  return <div className="continue-item" {...(onOptions && !selection?.active ? hold : {})}
+    onContextMenu={event => {
+      if (!onOptions || selection?.active) return;
+      event.preventDefault();
+      if (event.nativeEvent.pointerType !== 'touch') onOptions();
+    }}
+    onKeyDown={event => {
+      if (!onOptions || selection?.active || (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10'))) return;
+      event.preventDefault();
+      onOptions();
+    }}>
     <Pressable className="continue-card" data-action={selection?.active ? undefined : 'resume'}
       onPress={selection?.active ? () => selection.toggle(id) : undefined}
       aria-pressed={selection?.active ? selection.has(id) : undefined}
@@ -256,7 +269,7 @@ function ResumeCard({ entry, selection, children }) {
         {entry.duration > entry.position && entry.position > 0 ? ` · Còn ${Math.ceil((entry.duration - entry.position) / 60)} phút` : ''}</small>
         <Progress entry={entry} /></span>
     </Pressable>
-    {selection?.active ? <span className="selection-marker" aria-hidden="true">{selection.has(id) && <Icon name="check" />}</span> : children}
+    {selection?.active ? <span className="selection-marker" aria-hidden="true">{selection.has(id) && <Icon name="check" />}</span> : null}
   </div>;
 }
 
@@ -287,6 +300,8 @@ export function ContinueShelf({ entries, page = false, history = false, removePr
   const [movie, setMovie] = useState(null);
   const dialog = useRef(null);
   const confirm = useRef(null);
+  const options = useRef(null);
+  const [actionEntry, setActionEntry] = useState(null);
   const remove = (ids, episodes = []) => {
     setPending({ ids, episodes });
     confirm.current.showModal();
@@ -310,16 +325,24 @@ export function ContinueShelf({ entries, page = false, history = false, removePr
     </div>
     {page && <div className="actions selection-tools"><SelectionTools selection={selection} items={list.map(entry => entry.movie.id)} remove={remove} action="Xóa phim" /></div>}
     {list.length ? <div className="continue-list">{list.map(entry => (
-      <ResumeCard key={entry.movie.id} entry={entry} selection={page ? selection : null}>
-        {removeProgress && <ItemActions label={entry.movie.name}>
-          {entry.movie.type === 'series' && <>
-            <Button onPress={() => remove([], [{ movieId: entry.movie.id, episodeId: entry.id }])}>Xóa tập này</Button>
-            <Button onPress={() => manage(entry)}>Quản lý tập</Button>
-          </>}
-          <Button onPress={() => remove([entry.movie.id])}>Xóa lịch sử phim</Button>
-        </ItemActions>}
-      </ResumeCard>
+      <ResumeCard key={entry.movie.id} entry={entry} selection={page ? selection : null}
+        onOptions={removeProgress && (() => {
+          if (options.current.open) return;
+          setActionEntry(entry);
+          options.current.showModal();
+        })} />
     ))}</div> : page && <Empty><p>Phim đang xem sẽ xuất hiện ở đây.</p><BrowseAll view="home" text="Khám phá phim" /></Empty>}
+    <dialog className="player-dialog resume-action-sheet" ref={options} aria-labelledby="resume-options-title">
+      <div className="section-head"><h2 id="resume-options-title">{actionEntry?.movie.name || 'Tùy chọn phim'}</h2>
+        <Button className="secondary" onPress={() => options.current.close()}>Đóng</Button></div>
+      {actionEntry && <div className="resume-action-list">
+        {actionEntry.movie.type === 'series' && <>
+          <Button onPress={() => { options.current.close(); manage(actionEntry); }}>Quản lý tập</Button>
+          <Button onPress={() => { options.current.close(); remove([], [{ movieId: actionEntry.movie.id, episodeId: actionEntry.id }]); }}>Xóa tập này</Button>
+        </>}
+        <Button onPress={() => { options.current.close(); remove([actionEntry.movie.id]); }}>Xóa lịch sử phim</Button>
+      </div>}
+    </dialog>
     <dialog className="player-dialog" ref={dialog} aria-labelledby="resume-episodes-title" onClose={() => setMovie(null)}>
       <div className="section-head"><h2 id="resume-episodes-title">{movie?.name}</h2>
         <Button className="secondary" onPress={() => dialog.current.close()}>Đóng</Button></div>
@@ -358,16 +381,15 @@ export function Home({ movie, feeds, nowPlaying, entries, removeProgress }) {
       </div></div>
     </section>}
     <div className="home-content">
+      <CinemaSpotlight items={cinema?.page.items || []} fallback={feeds.cinema} />
       <ContinueShelf entries={entries} removeProgress={removeProgress} />
       <nav className="home-categories" aria-label="Khám phá danh mục">
         {[['new', 'Phim mới'], ['movies', 'Phim lẻ'], ['cinema', 'Chiếu rạp'], ['series', 'Thể loại']].map(([view, name]) =>
           <Button key={view} className="secondary" data-view={view}>{name}</Button>)}
       </nav>
-      {cinema && <MovieRail id="now-playing" title="Phim đang chiếu" source={cinema} view="cinema" />}
       <MovieRail id="shows" title="Phim bộ mới cập nhật" source={feeds.shows} view="series" eagerCount={3} />
       <MovieRail id="latest" title="Phim mới cập nhật" source={feeds.latest} view="new" />
       <MovieRail id="movies" title="Phim lẻ" source={feeds.movies} view="movies" />
-      <MovieRail id="cinema" title="Phim chiếu rạp · Đã có bản online" source={feeds.cinema} view="cinema-online" />
     </div>
   </>;
 }
@@ -387,43 +409,149 @@ export function PagedCatalog({ title, source, empty }) {
   return <><CatalogPage title={title} items={feed.page.items} empty={empty} /><FeedEnd feed={feed} /></>;
 }
 
-export function CinemaCatalog({ source, online = false }) {
-  const feed = useCatalogFeed(source);
-  return <><div className="page"><div className="actions" aria-label="Chọn danh sách chiếu rạp">
-    <Button className={online ? 'secondary' : 'primary'} data-view="cinema" aria-pressed={!online}>Đang chiếu</Button>
-    <Button className={online ? 'primary' : 'secondary'} data-view="cinema-online" aria-pressed={online}>Đã có bản online</Button>
-  </div>{!online && <Pressable className="browse-link" data-view="about">Nguồn dữ liệu TMDB · Giới thiệu</Pressable>}</div>
-  <CatalogPage title={online ? 'Phim chiếu rạp' : 'Phim đang chiếu'} subtitle={online ? 'Danh sách phim có nguồn online' : 'Danh sách tại Việt Nam · TMDB'} items={feed.page.items} empty={online ? 'Chưa tải được danh sách online.' : 'Chưa tải được danh sách đang chiếu. Bạn vẫn có thể xem phim có bản online.'} />
-  <FeedEnd feed={feed} /></>;
+function CinemaSpotlight({ items, fallback }) {
+  if (!items.length) return fallback?.page.items.length
+    ? <MovieRail id="cinema" title="Phim chiếu rạp" source={fallback} view="cinema" />
+    : null;
+  const ordered = [...items].sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+  return <section className="cinema-spotlight" aria-labelledby="cinema-spotlight-title">
+    <div className="section-head"><h2 id="cinema-spotlight-title">Rạp hôm nay</h2><BrowseAll view="cinema" /></div>
+    <MovieGrid items={ordered.slice(0, 6)} className="cinema-spotlight-grid" />
+  </section>;
 }
 
-export function CinemaDetail({ movie, android = false }) {
+export function CinemaCatalog({ source }) {
+  const feed = useCatalogFeed(source);
+  const [order, setOrder] = useState('popular');
+  const credits = useRef(null);
+  const hasCinemaDates = feed.page.items.some(item => item.cinema && item.released);
+  const items = order === 'recent'
+    ? feed.page.items.filter(item => item.cinema && item.released).sort((a, b) => b.released.localeCompare(a.released))
+    : [...feed.page.items].sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+  return <div className="page catalog-page">
+    <header className="page-heading cinema-catalog-heading">
+      <h1 className="page-title">Phim chiếu rạp</h1>
+      {hasCinemaDates && <select aria-label="Sắp xếp phim rạp" value={order} onChange={event => setOrder(event.target.value)}>
+        <option value="popular">Nổi bật</option>
+        <option value="recent">Vừa chiếu</option>
+      </select>}
+    </header>
+    {items.length ? <MovieGrid items={items} /> : <Empty><p>Chưa tải được danh sách phim chiếu rạp.</p></Empty>}
+    <FeedEnd feed={feed} />
+    <Pressable className="browse-link cinema-credit-link" onPress={() => credits.current.showModal()}>Ghi nguồn dữ liệu</Pressable>
+    <dialog className="player-dialog" ref={credits} aria-labelledby="cinema-credit-title">
+      <div className="section-head"><h2 id="cinema-credit-title">Ghi nguồn dữ liệu</h2>
+        <Button className="secondary" onPress={() => credits.current.close()}>Đóng</Button></div>
+      <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer"><img src="/pwa/tmdb-logo.svg" alt="TMDB" className="tmdb-credit-logo" /></a>
+      <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+    </dialog>
+  </div>;
+}
+
+let youtubeApi;
+function loadYoutubeApi() {
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  youtubeApi ||= new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    const timeout = setTimeout(fail, 8000);
+    function fail() {
+      clearTimeout(timeout);
+      script.remove();
+      delete window.onYouTubeIframeAPIReady;
+      reject(new Error('Trailer unavailable'));
+    }
+    window.onYouTubeIframeAPIReady = () => {
+      clearTimeout(timeout);
+      delete window.onYouTubeIframeAPIReady;
+      resolve(window.YT);
+    };
+    script.src = 'https://www.youtube.com/iframe_api';
+    script.onerror = fail;
+    document.head.append(script);
+  }).catch(error => {
+    youtubeApi = undefined;
+    throw error;
+  });
+  return youtubeApi;
+}
+
+function CinemaTrailer({ id, title }) {
+  const container = useRef(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const host = container.current;
+    const frame = document.createElement('iframe');
+    const params = new URLSearchParams({ enablejsapi: '1', origin: window.location.origin, playsinline: '1' });
+    frame.src = 'https://www.youtube-nocookie.com/embed/' + id + '?' + params;
+    frame.title = 'Trailer ' + title;
+    frame.allowFullscreen = true;
+    frame.allow = 'encrypted-media; picture-in-picture';
+    frame.referrerPolicy = 'strict-origin-when-cross-origin';
+    host.append(frame);
+    let closed = false;
+    let player;
+    const fail = () => {
+      clearTimeout(timeout);
+      if (!closed) setFailed(true);
+    };
+    const timeout = setTimeout(fail, 15000);
+    loadYoutubeApi().then(api => {
+      if (closed) return;
+      player = new api.Player(frame, {
+        events: { onReady: () => clearTimeout(timeout), onError: fail }
+      });
+    }).catch(fail);
+    return () => {
+      closed = true;
+      clearTimeout(timeout);
+      player?.destroy();
+      frame.remove();
+    };
+  }, [id, title]);
+  return <>
+    <div ref={container} className="cinema-trailer-frame" hidden={failed} />
+    {failed && <div className="cinema-trailer-error">
+      <p role="status">Chưa phát được trailer ở đây.</p>
+      <TrailerFallback trailerId={id} label="Mở trên YouTube" />
+    </div>}
+  </>;
+}
+
+export function CinemaDetail({ movie }) {
   const [showTrailer, setShowTrailer] = useState(false);
+  const trailer = useRef(null);
   const trailerId = /^[A-Za-z0-9_-]{11}$/.test(movie.trailerId || '') ? movie.trailerId : null;
-  const youtube = trailerId && 'https://www.youtube.com/watch?v=' + trailerId;
-  return <div className="page detail-page">
+  const artwork = movie.poster || movie.background;
+  return <div className="page cinema-detail">
     <PageBack />
-    <div className="detail-intro">
-      <h1>{movie.name}</h1>
-      <div className="meta-line"><span>Chiếu rạp</span><span>{movie.runtime}</span></div>
-      <div className="actions">
-        {movie.onlineId && <Button className="primary" data-action="detail" data-type="movie" data-id={movie.onlineId}><Icon name="play" />Xem phim</Button>}
-        {trailerId && (android
-          ? <a className={movie.onlineId ? 'secondary' : 'primary'} href={youtube} target="_blank" rel="noopener noreferrer" data-action="external-trailer" data-id={trailerId}>Xem trailer</a>
-          : <Button className={movie.onlineId ? 'secondary' : 'primary'} onPress={() => setShowTrailer(x => !x)}><Icon name="play" />{showTrailer ? 'Đóng trailer' : 'Xem trailer'}</Button>)}
-        <LibraryButton movie={movie} />
+    <div className={artwork ? 'cinema-detail-layout has-artwork' : 'cinema-detail-layout'}>
+      {artwork && <Poster src={artwork} className="cinema-detail-poster" />}
+      <header className="cinema-detail-heading">
+        <h1>{movie.name}</h1>
+        {movie.runtime && <p>{movie.runtime}</p>}
+      </header>
+      <div className="cinema-detail-actions">
+        {movie.onlineId && <Button className="primary" data-action="cinema-play" data-id={movie.onlineId}><Icon name="play" />Xem phim</Button>}
+        {trailerId && <Button className={movie.onlineId ? 'secondary' : 'primary'} aria-haspopup="dialog"
+          onPress={() => { trailer.current.showModal(); setShowTrailer(true); }}>
+          {!movie.onlineId && <Icon name="play" />}{movie.onlineId ? 'Trailer' : 'Xem trailer'}
+        </Button>}
+        <LibraryButton movie={movie} compact />
+        {!trailerId && <p className="cinema-trailer-note">{movie.trailerUnavailable ? 'Chưa tải được trailer' : 'Chưa có trailer'}</p>}
       </div>
-      {!movie.onlineId && <Notice message="Chưa tìm thấy bản online phù hợp." />}
-      {!trailerId && <Notice message="Chưa có trailer chính thức." />}
-      {showTrailer && trailerId && <section aria-label="Trailer chính thức">
-        <iframe title={'Trailer ' + movie.name} src={'https://www.youtube-nocookie.com/embed/' + trailerId} style={{width:'100%',aspectRatio:'16/9',minHeight:200,border:0,maxWidth:900}} allowFullScreen allow="encrypted-media; picture-in-picture" />
-        <p><a href={youtube} target="_blank" rel="noopener noreferrer">Mở trailer trên YouTube</a></p>
-      </section>}
+      <div className="cinema-detail-summary">
+        {movie.description && <section><h2>Nội dung</h2><p>{movie.description}</p></section>}
+        <section className="movie-facts" aria-label="Thông tin phim"><MovieFacts movie={movie} extra={{ released: movie.released }} /></section>
+      </div>
     </div>
-    <div className="detail-content">
-      <div className="detail-main">{movie.poster && <Poster src={movie.poster} className="cinema-detail-poster" />}</div>
-      <aside className="detail-info"><h2>Nội dung</h2><p>{movie.description}</p><section className="movie-facts"><MovieFacts movie={movie} extra={{released:movie.released}} /></section></aside>
-    </div>
+    {trailerId && <dialog className="player-dialog cinema-trailer-dialog" ref={trailer}
+      aria-labelledby="cinema-trailer-title" onClose={() => setShowTrailer(false)}>
+      <header className="cinema-trailer-heading">
+        <div><p>Trailer</p><h2 id="cinema-trailer-title">{movie.name}</h2></div>
+        <Button className="secondary icon-button" aria-label="Đóng trailer" onPress={() => trailer.current.close()}><Icon name="clear" /></Button>
+      </header>
+      {showTrailer && <CinemaTrailer id={trailerId} title={movie.name} />}
+    </dialog>}
   </div>;
 }
 
@@ -745,7 +873,7 @@ export function AudioPicker({ modes, selected, showEpisodes }) {
   </div></div>{control}</div>;
 }
 
-export function SourcesPage({ name, sources = [], modes, selected, retryId, failed }) {
+export function SourcesPage({ name, sources = [], modes, selected, retryId, failed, trailerId }) {
   return <div className="page sources-page">
     <Button className="back" data-action="detail-back"><Icon name="back" />Chi tiết phim</Button>
     {failed ? <><p className="notice" role="alert">{typeof failed === 'string' ? failed : 'Không tải được nguồn phát. Hãy thử lại.'}</p><Button className="primary" data-action="streams" data-id={retryId}>Thử lại</Button></> : <>
@@ -760,14 +888,22 @@ export function SourcesPage({ name, sources = [], modes, selected, retryId, fail
       </Pressable>)}</div> : <Empty><p>{selected ? `Chưa có nguồn phát cho bản ${selected}.` : 'Phim này chưa có nguồn phát.'}</p>
         <Button className="primary" data-action="streams" data-id={retryId}>Thử lại</Button></Empty>}
     </>}
+    {(failed || !sources.length) && <TrailerFallback trailerId={trailerId} />}
   </div>;
+}
+
+export function TrailerFallback({ trailerId, player = false, label = 'Xem trailer' }) {
+  if (!/^[A-Za-z0-9_-]{11}$/.test(trailerId || '')) return null;
+  return <a id={player ? 'player-trailer' : undefined} hidden={player}
+    className="secondary trailer-fallback" href={'https://www.youtube.com/watch?v=' + trailerId}
+    target="_blank" rel="noopener noreferrer" data-action="external-trailer" data-id={trailerId}>{label}</a>;
 }
 
 export function LockLabel({ locked }) {
   return <><Icon name={locked ? 'unlock' : 'lock'} /><span>{locked ? 'Mở khóa' : 'Khóa'}</span></>;
 }
 
-export function PlayerPage({ title, source, series }) {
+export function PlayerPage({ title, source, series, trailerId }) {
   const heading = <div className="player-heading">
       <div><h1 className="page-title">{title}</h1><p className="page-subtitle" id="player-episode-title" hidden={!series} /></div>
       <p className="page-subtitle" id="player-source">{source}</p>
@@ -798,6 +934,7 @@ export function PlayerPage({ title, source, series }) {
           <Button className="primary" id="player-start" hidden><Icon name="play" />Bấm để phát</Button>
           <Button className="secondary" data-action="player-retry" id="player-retry" hidden>Thử lại</Button>
           <a className="secondary" id="player-external" target="_blank" rel="noopener noreferrer" hidden>Mở nguồn trong trình duyệt</a>
+          <TrailerFallback trailerId={trailerId} player />
         </div>
       </div>
       {series && <aside className="player-sidebar" id="player-sidebar"><div id="player-episodes" /></aside>}

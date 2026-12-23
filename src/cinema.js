@@ -10,7 +10,7 @@ function selectTrailer(videos, originalLanguage) {
 function toMovie(m) {
   return {id: 'tmdb_' + m.id, type:'movie', cinema:true, name:m.title || m.original_title, originalName:m.original_title,
     poster:image(m.poster_path), background:image(m.backdrop_path), description:m.overview, year:m.release_date?.slice(0,4), released:m.release_date,
-    releaseInfo:'Đang chiếu'};
+    popularity:Number(m.popularity) || 0, releaseInfo:m.release_date?.split('-').reverse().join('/')};
 }
 function createCinema({token=process.env.TMDB_ACCESS_TOKEN, today=vietnamDate, request=getJson}={}) {
   const cache = new Map();
@@ -50,14 +50,17 @@ function createCinema({token=process.env.TMDB_ACCESS_TOKEN, today=vietnamDate, r
     return load('detail:'+id,async()=>{
       const m=await query('/movie/'+id,{language:'vi-VN',append_to_response:'videos,external_ids,release_dates',include_video_language:'vi,en'});
       if (!m || m.adult || m.id!==Number(id) || !m.title) return null;
-      let videos=m.videos?.results || [];
+      let videos=Array.isArray(m.videos?.results) ? m.videos.results : [];
+      let trailerUnavailable = !Array.isArray(m.videos?.results);
       if (!selectTrailer(videos,m.original_language) || !videos.some(v=>v.iso_639_1==='vi'&&selectTrailer([v]))) {
-        const extra=await query('/movie/'+id+'/videos',{language:m.original_language||'en-US'});
-        videos=[...videos,...(extra?.results||[])];
+        const languages = [...new Set(['vi-VN', m.original_language || 'en-US', 'en-US'])];
+        const extra = await Promise.all(languages.map(language => query('/movie/'+id+'/videos', { language }).catch(() => null)));
+        videos = [...videos, ...extra.flatMap(result => Array.isArray(result?.results) ? result.results : [])];
+        trailerUnavailable = extra.some(result => !Array.isArray(result?.results));
       }
       const local=m.release_dates?.results?.find(x=>x.iso_3166_1==='VN')?.release_dates?.filter(x=>[2,3].includes(x.type)&&x.release_date)?.map(x=>x.release_date.slice(0,10)).sort()[0];
       return {...toMovie(m),released:local||m.release_date,genres:(m.genres||[]).map(g=>g.name),runtime:m.runtime?m.runtime+' phút':undefined,
-        imdbId:m.external_ids?.imdb_id||m.imdb_id, trailerId:selectTrailer(videos,m.original_language)};
+        imdbId:m.external_ids?.imdb_id||m.imdb_id, trailerId:selectTrailer(videos,m.original_language), trailerUnavailable};
     });
   }
   return {list,detail};

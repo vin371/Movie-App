@@ -41,7 +41,7 @@ app.use(routes);
 
 // bắt lỗi rẻ nhánh
 app.use((err, req, res, next) => {
-  console.error('[server]', err.message);
+  console.error('[server] REQUEST_FAILED', req.method);
   if (!res.headersSent) res.status(500).json({ err: 'internal error' });
 });
 

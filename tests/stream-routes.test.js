@@ -51,7 +51,7 @@ test('movie backup route skips wrong editions and returns the matching alternate
   ]);
   t.mock.method(Phim4kProvider.prototype, 'streamsFromSlug', async slug => {
     lookups.push(slug);
-    return [{ name: 'Phim4K · Vietsub', url: 'https://example.test/film.m3u8' }];
+    return [{ name: 'Phim4K · Vietsub', url: 'https://example.test/film.m3u8', behaviorHints: { bingeGroup: 'source-vi', proxyHeaders: { request: { Authorization: 'test-secret' } } }, rawResponse: 'test-secret' }];
   });
 
   const server = express().use(require('../src/routes')).listen(0, '127.0.0.1');
@@ -62,4 +62,6 @@ test('movie backup route skips wrong editions and returns the matching alternate
   const { streams } = await response.json();
   assert.deepEqual(lookups, ['matching']);
   assert.equal(streams[0].name, 'Phim4K · Vietsub');
+  assert.deepEqual(streams[0].behaviorHints, { bingeGroup: 'source-vi' });
+  assert.doesNotMatch(JSON.stringify(streams), /test-secret|rawResponse|proxyHeaders/);
 });
