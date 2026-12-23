@@ -34,6 +34,9 @@ app.get('/mobile-app.css', (req, res) => res.sendFile(path.join(web, 'mobile-app
 app.get('/mobile-app.js', (req, res) => res.sendFile(path.join(web, 'mobile-app.js')));
 app.get('/', (req, res) => res.redirect('/app'));
 app.get(['/app', '/app/1', '/web'], (req, res) => res.sendFile(path.join(web, 'mobile-app.html')));
+// Lightweight readiness probe: never waits on movie providers.
+app.get('/api/startup-ready', (req, res) =>
+  res.set('Cache-Control', 'no-store').json({ service: 'CPMV Play', ready: true }));
 app.use(routes);
 
 // bắt lỗi rẻ nhánh

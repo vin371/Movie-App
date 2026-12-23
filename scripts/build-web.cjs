@@ -36,7 +36,13 @@ buildSync({
 
 const { renderShell, brandIcon } = require(serverRenderer);
 const html = readFileSync(source('mobile-app.html'), 'utf8');
-writeFileSync(path.join(output, 'mobile-app.html'), html.replace('<!-- app-shell -->', () => renderShell()));
+const splash = readFileSync(source('startup-fragment.html'), 'utf8');
+const startupScript = '<script>' + readFileSync(source('startup.js'), 'utf8') + '</script>';
+writeFileSync(path.join(output, 'mobile-app.html'), html
+  .replace('<!-- app-shell -->', () => renderShell())
+  .replace('<!-- startup-fragment -->', () => splash)
+  .replace('<!-- startup-script -->', () => startupScript));
+require('./build-launcher.cjs');
 copyFileSync(source('mobile-app.css'), path.join(output, 'mobile-app.css'));
 const iconDirectory = path.join(output, 'pwa');
 mkdirSync(iconDirectory, { recursive: true });

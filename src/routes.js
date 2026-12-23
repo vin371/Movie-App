@@ -10,6 +10,8 @@ const { router: hlsRouter, getBaseUrl, b64e } = require('./hls-proxy');
 const { buildManifest, enabledProviders } = require('./manifest');
 const { createMovieSearch } = require('./movie-search');
 const { loadMovieInfo } = require('./movie-info');
+const { createCinema, matchOnline } = require('./cinema');
+const cinema = createCinema();
 const { withEpisodeArtwork } = require('./episode-artwork');
 const { cdnVideoUrl } = require('./media-cdn');
 
@@ -228,6 +230,24 @@ router.get('/stream/:type/:id.json', async (req, res) => {
     }));
   }
   res.json({ streams, cacheMaxAge: 600 });
+});
+
+router.get('/api/cinema', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const items = await cinema.list();
+  res.json({ items });
+});
+router.get('/api/cinema/:id', async (req, res) => {
+  const movie = await cinema.detail(req.params.id);
+  if (!movie) return res.sendStatus(404);
+  // An upstream slowdown must never block trailer access.
+  let timer;
+  const onlineId = await Promise.race([
+    matchOnline(movie, Object.values(providers)),
+    new Promise(resolve => { timer = setTimeout(() => resolve(null), 2500); })
+  ]).finally(() => clearTimeout(timer));
+  res.set('Cache-Control', 'no-store');
+  res.json({ ...movie, onlineId });
 });
 
 router.get('/api/search', async (req, res, next) => {

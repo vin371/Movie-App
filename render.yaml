@@ -17,3 +17,12 @@ services:
       #   value: kkphim,nguonc,phim4k,vnstream,ophim
       # - key: PROXY_PROVIDERS
       #   value: nguonc
+
+  # Separate static entrypoint: renders the splash before the backend wakes.
+  # No compute plan for static sites; subject to workspace usage allowances.
+  - type: web
+    name: cpmv-play-start
+    runtime: static
+    buildCommand: node scripts/build-launcher.cjs
+    staticPublishPath: ./dist/launcher
+    autoDeployTrigger: checksPass

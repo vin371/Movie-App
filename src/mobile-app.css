@@ -1017,3 +1017,7 @@ button .icon { width: 18px; height: 18px; }
     margin-top: 14px;
   }
 }
+
+.cinema-detail-poster { width: min(240px, 100%); height: auto; border-radius: 12px; }
+
+.tmdb-credit-logo { width: 76px; height: auto; vertical-align: middle; }

@@ -164,3 +164,28 @@ Addon chỉ **tổng hợp và trỏ tới** các API công khai của bên th�
 Dành cho mục đích cá nhân và học tập; người dùng tự chịu trách nhiệm khi sử dụng theo quy định địa phương.
 
 
+
+### Phim đang chiếu và trailer
+Đặt `TMDB_ACCESS_TOKEN` (API Read Access Token) phía máy chủ Render hoặc biến môi trường local; không đưa token vào mã nguồn. Danh mục theo khu vực VN/ngôn ngữ vi-VN, cache 6 giờ theo ngày Việt Nam; TMDB là danh sách đợt phát hành, không phải lịch suất chiếu chính xác từng rạp. Nếu thiếu token hoặc TMDB lỗi, mục phim online vẫn hoạt động độc lập. Trailer chính thức từ YouTube được ưu tiên theo ngôn ngữ. Khi chưa xác định được phim online theo IMDb và nguồn trả về, chỉ hiện trailer.
+
+### Splash khi Render khởi động
+
+CPMV Play dùng tiến trình **ước tính**, tối đa 90% cho đến khi máy chủ phản hồi
+đúng dữ liệu tại `/api/startup-ready` và giao diện đầu tiên đã hiển thị.
+Nếu mất kết nối hoặc quá 90 giây, người dùng có thể thử lại.
+PWA chỉ lưu shell hợp lệ, không lưu trang chờ Render hoặc phản hồi HTML thay cho JS/CSS.
+
+Lần truy cập đầu tiên vào URL web Render khi dịch vụ đang ngủ vẫn có thể hiện
+trang chờ mặc định của Render (HTML chưa được gửi đến trình duyệt).
+Để có splash ngay cả lúc đó, triển khai **Static Site riêng** với build command
+`node scripts/build-launcher.cjs` và publish directory `dist/launcher`.
+Trang này kiểm tra readiness rồi dùng URL web Render gốc (giữ query/hash),
+nên tủ phim và lịch sử vẫn nằm tại origin cũ. Dùng URL launcher làm địa chỉ
+chia sẻ chính; không thay backend hoặc URL APK. Không cần token riêng cho launcher.
+
+Android 2.1 (versionCode 13) thêm splash native trước khi WebView tải.
+Cần triển khai web trước, sau đó build và ký APK bằng **cùng khóa ký** bản
+CPMV Play 2.0 để cập nhật tại chỗ, không gỡ bản cũ hay xóa dữ liệu.
+Chỉ cập nhật web thì splash native chưa có trên APK đã cài.
+
+Render Blueprint khai báo Static Site độc lập cho launcher; xác minh URL thật trong Dashboard sau khi đồng bộ. Static Site dùng hạn mức băng thông và build của workspace. Logo TMDB là bản chính thức, không chỉnh sửa: https://www.themoviedb.org/about/logos-attribution ; tuân thủ điều khoản sử dụng của nguồn.

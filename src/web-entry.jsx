@@ -12,6 +12,10 @@ function App() {
   return <Shell />;
 }
 
-const shell = document.getElementById('cpmv-shell');
-if (shell) hydrateRoot(shell, <App />);
-else require('./mobile-app');
+async function launch() {
+  if (window.CPMVStartup && !await window.CPMVStartup.wait) return;
+  const shell = document.getElementById('cpmv-shell');
+  if (shell) hydrateRoot(shell, <App />);
+  else require('./mobile-app');
+}
+launch();

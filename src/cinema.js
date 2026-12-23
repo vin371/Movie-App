@@ -1,0 +1,79 @@
+'use strict';
+const { getJson } = require('./utils');
+const TTL = 6 * 3600 * 1000;
+const image = path => typeof path === 'string' && /^\/[A-Za-z0-9_.-]+$/.test(path) ? 'https://image.tmdb.org/t/p/w500' + path : undefined;
+const vietnamDate = () => new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Ho_Chi_Minh'}).format(new Date());
+function selectTrailer(videos, originalLanguage) {
+  const candidates = (Array.isArray(videos) ? videos : []).filter(v => v && v.official === true && v.type === 'Trailer' && v.site === 'YouTube' && typeof v.key === 'string' && /^[A-Za-z0-9_-]{11}$/.test(v.key));
+  return (candidates.find(v => v.iso_639_1 === 'vi') || candidates.find(v => v.iso_639_1 === originalLanguage) || candidates.find(v => v.iso_639_1 === 'en') || candidates[0])?.key || null;
+}
+function toMovie(m) {
+  return {id: 'tmdb_' + m.id, type:'movie', cinema:true, name:m.title || m.original_title, originalName:m.original_title,
+    poster:image(m.poster_path), background:image(m.backdrop_path), description:m.overview, year:m.release_date?.slice(0,4), released:m.release_date,
+    releaseInfo:'Đang chiếu'};
+}
+function createCinema({token=process.env.TMDB_ACCESS_TOKEN, today=vietnamDate, request=getJson}={}) {
+  const cache = new Map();
+  const pending = new Map();
+  async function load(key, fn) {
+    const hit = cache.get(key);
+    if (hit && hit.expires > Date.now()) return hit.value;
+    if (pending.has(key)) return pending.get(key);
+    const promise = Promise.resolve().then(fn).then(value=>{
+      if(value !== null) {
+        if(cache.size >= 200) cache.delete(cache.keys().next().value);
+        cache.set(key,{value,expires:Date.now()+TTL});
+      }
+      return value;
+    }).catch(()=>null).finally(()=>pending.delete(key));
+    pending.set(key,promise);
+    return promise;
+  }
+  const query = (path, params) => request('https://api.themoviedb.org/3'+path+'?'+new URLSearchParams(params), {
+    headers:{Authorization:'Bearer '+token}, timeout:2300
+  });
+  async function list() {
+    if (!token) return [];
+    const date=today();
+    const movies=await load('list:'+date,async()=>{
+      const first=await query('/movie/now_playing',{language:'vi-VN',region:'VN',page:'1'});
+      if(!Array.isArray(first?.results)) return null;
+      // Limit to first two pages to keep the app responsive.
+      const next=first.total_pages>1 ? await query('/movie/now_playing',{language:'vi-VN',region:'VN',page:'2'}) : null;
+      const items=[...first.results,...(Array.isArray(next?.results)?next.results:[])];
+      return [...new Map(items.filter(m=>Number.isSafeInteger(m?.id)&&m.id>0&&!m.adult&&(m.title||m.original_title)&&/^\d{4}-\d{2}-\d{2}$/.test(m.release_date)&&m.release_date<=date).map(m=>[m.id,toMovie(m)])).values()];
+    });
+    return movies || [];
+  }
+  async function detail(id) {
+    if (!token || !/^\d{1,10}$/.test(String(id))) return null;
+    return load('detail:'+id,async()=>{
+      const m=await query('/movie/'+id,{language:'vi-VN',append_to_response:'videos,external_ids,release_dates',include_video_language:'vi,en'});
+      if (!m || m.adult || m.id!==Number(id) || !m.title) return null;
+      let videos=m.videos?.results || [];
+      if (!selectTrailer(videos,m.original_language) || !videos.some(v=>v.iso_639_1==='vi'&&selectTrailer([v]))) {
+        const extra=await query('/movie/'+id+'/videos',{language:m.original_language||'en-US'});
+        videos=[...videos,...(extra?.results||[])];
+      }
+      const local=m.release_dates?.results?.find(x=>x.iso_3166_1==='VN')?.release_dates?.filter(x=>[2,3].includes(x.type)&&x.release_date)?.map(x=>x.release_date.slice(0,10)).sort()[0];
+      return {...toMovie(m),released:local||m.release_date,genres:(m.genres||[]).map(g=>g.name),runtime:m.runtime?m.runtime+' phút':undefined,
+        imdbId:m.external_ids?.imdb_id||m.imdb_id, trailerId:selectTrailer(videos,m.original_language)};
+    });
+  }
+  return {list,detail};
+}
+async function matchOnline(movie, providers) {
+  if (!/^tt\d+$/.test(movie?.imdbId || '')) return null;
+  const hits=await Promise.allSettled(providers.map(async p=>{
+    for(const name of new Set([movie.name,movie.originalName].filter(Boolean))) {
+      const candidates=await p.search(name);
+      const exact=(candidates||[]).find(x=>x.type==='movie'&&x.imdbId===movie.imdbId&&x.slug);
+      if(!exact) continue;
+      const sources=await p.streamsFromSlug(exact.slug,'movie',1,1);
+      if(sources?.some(s=>/^https?:\/\//.test(s.url||s.externalUrl||''))) return p.prefix+exact.slug;
+    }
+    return null;
+  }));
+  return hits.find(r=>r.status==='fulfilled'&&r.value)?.value||null;
+}
+module.exports={createCinema,selectTrailer,matchOnline};
