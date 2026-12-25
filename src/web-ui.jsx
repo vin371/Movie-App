@@ -423,7 +423,6 @@ function CinemaSpotlight({ items, fallback }) {
 export function CinemaCatalog({ source }) {
   const feed = useCatalogFeed(source);
   const [order, setOrder] = useState('popular');
-  const credits = useRef(null);
   const hasCinemaDates = feed.page.items.some(item => item.cinema && item.released);
   const items = order === 'recent'
     ? feed.page.items.filter(item => item.cinema && item.released).sort((a, b) => b.released.localeCompare(a.released))
@@ -438,13 +437,6 @@ export function CinemaCatalog({ source }) {
     </header>
     {items.length ? <MovieGrid items={items} /> : <Empty><p>Chưa tải được danh sách phim chiếu rạp.</p></Empty>}
     <FeedEnd feed={feed} />
-    <Pressable className="browse-link cinema-credit-link" onPress={() => credits.current.showModal()}>Ghi nguồn dữ liệu</Pressable>
-    <dialog className="player-dialog" ref={credits} aria-labelledby="cinema-credit-title">
-      <div className="section-head"><h2 id="cinema-credit-title">Ghi nguồn dữ liệu</h2>
-        <Button className="secondary" onPress={() => credits.current.close()}>Đóng</Button></div>
-      <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer"><img src="/pwa/tmdb-logo.svg" alt="TMDB" className="tmdb-credit-logo" /></a>
-      <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
-    </dialog>
   </div>;
 }
 
