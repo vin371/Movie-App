@@ -66,14 +66,20 @@ test('existing home catalogue renders without waiting for the independent cinema
   assert.equal(rendered.movie.id,'kk_movie');
 });
 
-test('TMDB credit is visible directly in Cinema on phones', () => {
+test('Cinema has no technical credit button; attribution remains in About', () => {
   const {createElement} = require('react');
   const {renderToStaticMarkup} = require('react-dom/server');
   const {CinemaCatalog,SupportPage} = require('../dist/render-web.cjs');
   const html = renderToStaticMarkup(createElement(CinemaCatalog,{source:{page:{items:[],more:false}}}));
-  assert.match(html,/tmdb-logo\.svg/);
-  assert.match(html,/not endorsed or certified by TMDB/);
+  assert.doesNotMatch(html,/Ghi nguồn dữ liệu|tmdb-logo\.svg|not endorsed or certified by TMDB/);
   const about = renderToStaticMarkup(createElement(SupportPage,{section:'about'}));
   assert.match(about,/tmdb-logo\.svg/);
   assert.match(about,/not endorsed or certified by TMDB/);
+});
+
+test('the hosted app exposes the existing About footer on the library screen', () => {
+  const css = require('node:fs').readFileSync('src/mobile-app.css','utf8');
+  assert.match(css,/#cpmv-shell\[data-surface="app"\]\[data-screen="library"\] \.site-footer\s*\{\s*display:\s*block/);
+  const {renderShell} = require('../dist/render-web.cjs');
+  assert.match(renderShell(), /<footer[\s\S]*?data-view="about"[^>]*>Giới thiệu<\/button>/);
 });

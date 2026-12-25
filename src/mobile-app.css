@@ -300,6 +300,7 @@ button .icon { width: 18px; height: 18px; }
 
 .site-footer { display: none; border-top: 1px solid var(--line); color: var(--muted); }
 #cpmv-shell[data-surface="web"]:not([data-screen="player"], [data-screen="streams"]) .site-footer { display: block; }
+#cpmv-shell[data-surface="app"][data-screen="library"] .site-footer { display: block; }
 .site-footer-inner { max-width: var(--content); margin: auto; padding: 16px var(--gutter); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
 .footer-intro { margin: 0; font-size: 13px; line-height: 1.5; }
 .footer-brand { font-weight: 700; color: var(--ink); }
@@ -1041,7 +1042,6 @@ button .icon { width: 18px; height: 18px; }
   color: var(--ink);
   font: inherit;
 }
-.cinema-credit-link { margin-top: 24px; }
 .cinema-detail { max-width: 1120px; margin-inline: auto; }
 .cinema-detail-layout {
   display: grid;
