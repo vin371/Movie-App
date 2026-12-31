@@ -70,8 +70,8 @@ export function Shell() {
     <p role="status" id="support-feedback"></p>
   </dialog>
   <dialog className="player-dialog support-dialog" id="report-dialog" aria-labelledby="report-title" aria-describedby="report-message">
-    <div className="section-head"><h2 id="report-title">Báo lỗi</h2><Button className="secondary" data-action="close-player-dialog">Đóng</Button></div>
-    <p id="report-message">Nếu có thắc mắc hoặc gặp lỗi, vui lòng gửi email đến <strong>hotro.cpmvplay@example.com</strong> (địa chỉ mẫu).</p>
+    <div className="section-head"><h2 id="report-title">Phim không phát</h2><Button className="secondary" data-action="close-player-dialog">Đóng</Button></div>
+    <p id="report-message">Kiểm tra kết nối mạng, rồi thử lại hoặc chọn một nguồn phát khác.</p>
   </dialog>
   </>;
 }

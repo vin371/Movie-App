@@ -21,13 +21,31 @@ test('playback distinguishes offline from server failure and unusable sources', 
   assert.equal(playbackIssue(new TypeError('fetch failed'), true), 'connection');
 });
 
-test('the report shows only a support address and a close button', () => {
+test('the playback help shows practical guidance and no placeholder contact or logs', () => {
   const { renderShell } = require('../dist/render-web.cjs');
   const report = renderShell().match(/<dialog[^>]*id="report-dialog"[\s\S]*?<\/dialog>/)?.[0];
   assert.ok(report, 'report has its own read-only dialog');
-  assert.match(report, /hotro\.cpmvplay@example\.com/);
-  assert.doesNotMatch(report, /<(?:textarea|input|form|a)\b|github/i);
+  assert.match(report, /thử lại hoặc chọn một nguồn phát khác/);
+  assert.doesNotMatch(report, /<(?:textarea|input|form|a)\b|github|example\.com|API/i);
   assert.equal((report.match(/<button\b/g) || []).length, 1);
+});
+
+test('source selectors use viewer-friendly labels even for unrecognized provider data', () => {
+  const { SourcesPage, PlayerSources } = require('../dist/render-web.cjs');
+  const { createElement } = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const sources = [
+    { name: 'Provider Alpha', title: 'https://example.com/private.m3u8', audio: 'Provider Alpha: HLS' },
+    { name: 'Provider Beta', title: 'CDN diagnostics', audio: 'Provider Beta: HLS' }
+  ];
+  const page = renderToStaticMarkup(createElement(SourcesPage, { name: 'Tên phim', sources, modes: sources.map(source => source.audio) }));
+  const picker = renderToStaticMarkup(createElement(PlayerSources, { sources, selected: 0 }));
+  for (const html of [page, picker]) {
+    assert.match(html, /Nguồn 1/);
+    assert.match(html, /Phiên bản khác 2/);
+    const visibleText = html.replace(/<[^>]*>/g, ' ');
+    assert.doesNotMatch(visibleText, /Provider|\.m3u8|CDN diagnostics|\bHLS\b/);
+  }
 });
 
 test('the footer keeps about and help without a More tab or install and report actions', () => {

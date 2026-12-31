@@ -66,29 +66,29 @@ test('existing home catalogue renders without waiting for the independent cinema
   assert.equal(rendered.movie.id,'kk_movie');
 });
 
-test('Cinema has no technical credit button; attribution remains in About', () => {
+test('TMDB attribution appears only on the dedicated credits screen', () => {
   const {createElement} = require('react');
   const {renderToStaticMarkup} = require('react-dom/server');
   const {CinemaCatalog,SupportPage} = require('../dist/render-web.cjs');
   const html = renderToStaticMarkup(createElement(CinemaCatalog,{source:{page:{items:[],more:false}}}));
-  assert.doesNotMatch(html,/Ghi nguồn dữ liệu|tmdb-logo\.svg|not endorsed or certified by TMDB/);
+  assert.doesNotMatch(html,/Nguồn dữ liệu|tmdb-logo\.svg|not endorsed or certified by TMDB/);
   const about = renderToStaticMarkup(createElement(SupportPage,{section:'about'}));
-  assert.match(about,/tmdb-logo\.svg/);
-  assert.match(about,/not endorsed or certified by TMDB/);
+  assert.doesNotMatch(about,/tmdb-logo\.svg|not endorsed or certified by TMDB/);
+  const credits = renderToStaticMarkup(createElement(SupportPage,{section:'credits'}));
+  assert.match(credits,/Bản quyền/);
+  assert.match(credits,/tmdb-logo\.svg/);
+  assert.match(credits,/not endorsed or certified by TMDB/);
 });
 
-test('cinema credits have a dedicated collapsed section for the app', () => {
+test('the library links to credits without displaying provider attribution', () => {
   const { createElement } = require('react');
   const { renderToStaticMarkup } = require('react-dom/server');
-  const { CinemaCatalog } = require('../dist/render-web.cjs');
+  const { LibraryPage } = require('../dist/render-web.cjs');
   const css = require('node:fs').readFileSync('src/mobile-app.css','utf8');
   assert.doesNotMatch(css, /\[data-surface="app"\][^{]*\.site-footer\s*\{/);
-  const html = renderToStaticMarkup(createElement(CinemaCatalog, {
-    source: { page: { items: [], more: false } }, showCredits: true
-  }));
-  assert.match(html, /<details class="cinema-credits"><summary>Nguồn dữ liệu<\/summary>/);
-  assert.match(html, /tmdb-logo\.svg/);
-  assert.doesNotMatch(html, /Giới thiệu|Trợ giúp/);
+  const html = renderToStaticMarkup(createElement(LibraryPage, { items: [], following: [] }));
+  assert.match(html, /data-view="credits"[^>]*>Bản quyền<\/button>/);
+  assert.doesNotMatch(html, /tmdb-logo\.svg|TMDB|Giới thiệu|Trợ giúp/);
 });
 
 test('weekly cinema requests the Vietnamese release window and continues older after pagination', async () => {

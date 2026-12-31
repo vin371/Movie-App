@@ -673,7 +673,7 @@ function CinemaArchive({ loadWeek }) {
   </section>;
 }
 
-export function CinemaCatalog({ source, loadWeek, showCredits = false }) {
+export function CinemaCatalog({ source, loadWeek }) {
   const feed = useCatalogFeed(source);
   const [order, setOrder] = useState('recent');
   const hasCinemaDates = feed.page.items.some(item => item.cinema && item.released);
@@ -689,7 +689,6 @@ export function CinemaCatalog({ source, loadWeek, showCredits = false }) {
       </select>}
     </header>
     {items.length ? <MovieGrid items={items} /> : <Empty><p>Chưa tải được danh sách phim chiếu rạp.</p></Empty>}
-    {showCredits && <details className="cinema-credits"><summary>Nguồn dữ liệu</summary><TmdbCredit /></details>}
     <FeedEnd feed={feed} />
     {loadWeek && <CinemaArchive loadWeek={loadWeek} />}
   </div>;
@@ -910,17 +909,18 @@ export function LibraryPage({ items, following, removeSaved }) {
     {list.length ? (tab === 'saved' ? <div className="grid">{list.map(item =>
       <LibraryTile key={item.id} item={item} selection={selection} remove={remove} />)}</div> : <MovieGrid items={list} />)
       : <Empty>{tab === 'saved' ? 'Phim bạn lưu sẽ xuất hiện ở đây.' : 'Chọn Theo dõi ở trang chi tiết phim bộ.'}</Empty>}
+    <Pressable className="library-credits-link" data-view="credits">Bản quyền</Pressable>
   </div>;
 }
 
 function TmdbCredit() {
-  return <><p>Thông tin phim từ <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">
+  return <><a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">
     <img src="/pwa/tmdb-logo.svg" alt="TMDB" className="tmdb-credit-logo" />
-  </a></p><p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p></>;
+  </a><p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p></>;
 }
 
 export function SupportPage({ section }) {
-  const titles = { more: 'Thêm', about: 'Giới thiệu', help: 'Trợ giúp' };
+  const titles = { more: 'Thêm', about: 'Giới thiệu', help: 'Trợ giúp', credits: 'Bản quyền' };
   return <div className="page support-page">
     <PageBack />
     <h1 className="page-title">{titles[section]}</h1>
@@ -928,8 +928,9 @@ export function SupportPage({ section }) {
       <Button className="secondary" data-view="about">Giới thiệu</Button>
       <Button className="secondary" data-view="help">Trợ giúp</Button>
     </div>}
-    {section === 'about' && <><p>CPMV Play giúp bạn tìm phim, lưu Tủ phim và xem tiếp. Tủ phim và tiến độ xem được lưu riêng trên từng trình duyệt hoặc bản cài.</p><TmdbCredit /></>}
-    {section === 'help' && <p>Nếu một nguồn không phát, hãy thử lại hoặc chọn nguồn khác. Nếu cần liên hệ hỗ trợ, chọn Báo lỗi trong trình phát.</p>}
+    {section === 'about' && <p>CPMV Play giúp bạn tìm phim, lưu Tủ phim và xem tiếp. Tủ phim và tiến độ xem được lưu riêng trên từng trình duyệt hoặc bản cài.</p>}
+    {section === 'help' && <p>Nếu phim không phát, hãy thử lại hoặc đổi nguồn trong trình phát.</p>}
+    {section === 'credits' && <TmdbCredit />}
   </div>;
 }
 
@@ -1053,9 +1054,9 @@ export function EpisodePicker({
         </select> : null}
         {!player && audioModes?.length > 1 && <select aria-label="Phiên bản" value={selectedAudio || ''}
           onChange={event => onAudio(event.target.value)}>
-          <option value="" disabled>Phiên bản</option>{audioModes.map(mode => <option key={mode}>{mode}</option>)}
+          <option value="" disabled>Phiên bản</option>{audioModes.map(mode => <option key={mode} value={mode}>{audioLabel(mode, audioModes)}</option>)}
         </select>}
-        {!player && audioModes?.length === 1 && <span className="episode-meta">{audioModes[0]}</span>}
+        {!player && audioModes?.length === 1 && <span className="episode-meta">{audioLabel(audioModes[0], audioModes)}</span>}
         {!player && audioError && <Button className="secondary" data-action="audio-retry">Thử tải bản tiếng</Button>}
       </div>
     </div>
@@ -1117,19 +1118,28 @@ export function AudioError() {
   return <><Notice message="Không tải được chế độ xem." /><Button className="secondary" data-action="audio-retry">Thử lại</Button></>;
 }
 
+const namedAudioModes = new Set(['Vietsub', 'Thuyết minh', 'Lồng tiếng', 'Song ngữ']);
+
+function audioLabel(mode, modes) {
+  if (namedAudioModes.has(mode)) return mode;
+  const other = modes.filter(value => !namedAudioModes.has(value));
+  const index = other.indexOf(mode);
+  return other.length > 1 && index !== -1 ? `Phiên bản khác ${index + 1}` : 'Phiên bản khác';
+}
+
 export function AudioPicker({ modes, selected, showEpisodes }) {
   let control;
   if (modes.length > 1) {
     control = <div className="audio-menu">
-      <Pressable className="audio-toggle" data-action="disclosure" aria-expanded="false" aria-controls="audio-options">{selected || 'Chọn phiên bản'}<Icon name="down" /></Pressable>
+      <Pressable className="audio-toggle" data-action="disclosure" aria-expanded="false" aria-controls="audio-options">{selected ? audioLabel(selected, modes) : 'Chọn phiên bản'}<Icon name="down" /></Pressable>
       <div className="audio-options" id="audio-options" hidden>
-        {modes.map(mode => <Pressable key={mode} className="row-button" data-action="audio-pick" data-mode={mode} aria-pressed={mode === selected}>{mode}<Icon name={showEpisodes ? (mode === selected ? 'check' : 'next') : 'play'} /></Pressable>)}
+        {modes.map(mode => <Pressable key={mode} className="row-button" data-action="audio-pick" data-mode={mode} aria-pressed={mode === selected}>{audioLabel(mode, modes)}<Icon name={showEpisodes ? (mode === selected ? 'check' : 'next') : 'play'} /></Pressable>)}
       </div>
     </div>;
   } else if (modes.length === 1 && showEpisodes && selected) {
-    control = <span className="audio-selected"><Icon name="check" />{selected}</span>;
+    control = <span className="audio-selected"><Icon name="check" />{audioLabel(selected, modes)}</span>;
   } else if (modes.length === 1) {
-    control = <Button className="primary audio-direct" data-action="audio-pick" data-mode={modes[0]}><Icon name={showEpisodes ? 'series' : 'play'} />{`${showEpisodes ? 'Chọn' : 'Xem'} ${modes[0]}`}</Button>;
+    control = <Button className="primary audio-direct" data-action="audio-pick" data-mode={modes[0]}><Icon name={showEpisodes ? 'series' : 'play'} />{`${showEpisodes ? 'Chọn' : 'Xem'} ${audioLabel(modes[0], modes)}`}</Button>;
   } else {
     control = <div><p>Chưa có phiên bản khả dụng.</p><Button className="secondary" data-action="audio-retry">Thử lại</Button></div>;
   }
@@ -1138,19 +1148,19 @@ export function AudioPicker({ modes, selected, showEpisodes }) {
   </div></div>{control}</div>;
 }
 
-export function SourcesPage({ name, sources = [], modes, selected, retryId, failed, trailerId }) {
+export function SourcesPage({ name, sources = [], modes = [], selected, retryId, failed, trailerId }) {
   return <div className="page sources-page">
     <Button className="back" data-action="detail-back"><Icon name="back" />Chi tiết phim</Button>
     {failed ? <><p className="notice" role="alert">{typeof failed === 'string' ? failed : 'Không tải được nguồn phát. Hãy thử lại.'}</p><Button className="primary" data-action="streams" data-id={retryId}>Thử lại</Button></> : <>
       <header className="page-heading"><h1 className="page-title">{name}</h1><p className="page-subtitle">Chọn nguồn phát</p></header>
       {modes.length > 1 && <div className="actions" role="group" aria-label="Lọc theo phiên bản âm thanh">
         <Button className="secondary" data-action="audio-filter" data-mode="" aria-pressed="true">Tất cả</Button>
-        {modes.map(mode => <Button key={mode} className="secondary" data-action="audio-filter" data-mode={mode} aria-pressed="false">{mode}</Button>)}
+        {modes.map(mode => <Button key={mode} className="secondary" data-action="audio-filter" data-mode={mode} aria-pressed="false">{audioLabel(mode, modes)}</Button>)}
       </div>}
-      {sources.length ? <div className="source-list">{sources.map(({ name, title, audio }, i) => <Pressable key={i} className="row-button" data-action="play" data-index={i} data-audio={audio}>
-        <div className="source-label"><Icon name="source" /><div><strong>{name || `Nguồn ${i + 1}`}</strong>{title && <div className="source-description">{title}</div>}</div></div>
+      {sources.length ? <div className="source-list">{sources.map(({ audio }, i) => <Pressable key={i} className="row-button" data-action="play" data-index={i} data-audio={audio}>
+        <div className="source-label"><Icon name="source" /><div><strong>Nguồn {i + 1}</strong>{audio && <small>{audioLabel(audio, modes)}</small>}</div></div>
         <Icon name="play" />
-      </Pressable>)}</div> : <Empty><p>{selected ? `Chưa có nguồn phát cho bản ${selected}.` : 'Phim này chưa có nguồn phát.'}</p>
+      </Pressable>)}</div> : <Empty><p>{selected ? 'Chưa có nguồn phát cho phiên bản đã chọn.' : 'Phim này chưa có nguồn phát.'}</p>
         <Button className="primary" data-action="streams" data-id={retryId}>Thử lại</Button></Empty>}
     </>}
     {(failed || !sources.length) && <TrailerFallback trailerId={trailerId} />}
@@ -1168,10 +1178,9 @@ export function LockLabel({ locked }) {
   return <><Icon name={locked ? 'unlock' : 'lock'} /><span>{locked ? 'Mở khóa' : 'Khóa'}</span></>;
 }
 
-export function PlayerPage({ title, source, series, trailerId }) {
+export function PlayerPage({ title, series, trailerId }) {
   const heading = <div className="player-heading">
       <div><h1 className="page-title">{title}</h1><p className="page-subtitle" id="player-episode-title" hidden={!series} /></div>
-      <p className="page-subtitle" id="player-source">{source}</p>
     </div>;
   return <div className={`page player-page${series ? ' series-player-page' : ''}`}>
     <PageBack />
@@ -1192,7 +1201,7 @@ export function PlayerPage({ title, source, series, trailerId }) {
           </>}
           <Button className="secondary player-source-button" data-action="open-sources" aria-haspopup="dialog" aria-label="Phiên bản và nguồn phát"><Icon name="audio" />{series ? 'Đổi nguồn' : 'Phiên bản / Nguồn phát'}</Button>
           <Button className="secondary" data-action="share-title">Chia sẻ</Button>
-          <Button className="secondary" data-action="report">Báo lỗi</Button>
+          <Button className="secondary" data-action="report">Gặp lỗi?</Button>
         </div>
         <p className="notice" id="player-status" role="status" hidden />
         <div className="actions player-actions">
@@ -1212,11 +1221,12 @@ export function PlayerPage({ title, source, series, trailerId }) {
 }
 
 export function PlayerSources({ sources, selected, message }) {
+  const modes = [...new Set(sources.map(source => source.audio))];
   return <>
     {message && <p className="notice" role="status">{message}</p>}
     {sources.length > 0 && <div className="source-list">{sources.map((source, index) => (
       <Pressable key={index} className="row-button" data-action="player-source" data-index={index} aria-current={selected === index || undefined}>
-        <span><strong>{source.name || `Nguồn ${index + 1}`}</strong><small>{source.audio}{selected === index ? ' · Đang phát' : ''}</small></span>
+        <span><strong>Nguồn {index + 1}</strong><small>{audioLabel(source.audio, modes)}{selected === index ? ' · Đang phát' : ''}</small></span>
         <Icon name={selected === index ? 'check' : 'play'} />
       </Pressable>
     ))}</div>}

@@ -1,4 +1,4 @@
-const CACHE = 'vietstream-shell-v18';
+const CACHE = 'vietstream-shell-v19';
 const SHELL = ['/app', '/mobile-app.css', '/mobile-app.js', '/pwa/install.js', '/favicon.svg'];
 
 async function validShell(path, response) {

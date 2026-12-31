@@ -309,7 +309,11 @@ function updateLibraryTab(items = saved()) {
 }
 
 const status = message => renderPage(UI.Loading, { message });
-const error = (e) => renderPage(UI.PageError, { message: e.message });
+const error = (e) => renderPage(UI.PageError, {
+  message: navigator.onLine === false ? issueText.offline
+    : e?.status === 404 ? 'Nội dung này không còn khả dụng.'
+      : 'Chưa tải được nội dung. Hãy thử lại.'
+});
 
 async function requestWakeLock() {
   try {
@@ -523,7 +527,7 @@ function loadCinemaWeek({ week, page, timeline = false }, signal) {
 }
 async function cinema(push = true) {
   const request = setView('cinema', push);
-  const options = { loadWeek: loadCinemaWeek, showCredits: !isWebSurface };
+  const options = { loadWeek: loadCinemaWeek };
   status('Đang tải phim chiếu rạp…');
   try {
     const current = await loadCinema().catch(() => []);
@@ -1019,7 +1023,7 @@ async function streams(id, push = true, autoPlay = false, knownSources) {
       return;
     }
     renderPage(UI.SourcesPage, { name: m.name, modes, selected: needsChoice ? '' : state.selectedAudio, retryId: id, trailerId: m.trailerId,
-      sources: list.map(source => ({ name: source.name, title: source.title, audio: audioMode(source) })) });
+      sources: list.map(source => ({ audio: audioMode(source) })) });
   } catch (e) {
     if (state.view !== 'streams' || request !== state.streamRequest) return;
     renderPage(UI.SourcesPage, { failed: issueText[issueFor(e)], retryId: id, trailerId: m.trailerId });
@@ -1031,7 +1035,7 @@ function play(index) {
   if (!source) return;
   setView('player', false);
   const series = hasEpisodePicker(state.current);
-  renderPage(UI.PlayerPage, { title: state.current?.name, source: source.name || source.title, series, trailerId: state.current?.trailerId });
+  renderPage(UI.PlayerPage, { title: state.current?.name, series, trailerId: state.current?.trailerId });
   const wrap = document.getElementById('player-wrap');
   const showControlsTemporarily = () => {
     wrap.classList.add('show-lock');
@@ -1086,7 +1090,6 @@ function startPlayerSource(id, sources, source) {
   status.hidden = true;
   const trailer = document.getElementById('player-trailer');
   if (trailer) trailer.hidden = true;
-  document.getElementById('player-source').textContent = source.name || source.title || 'Nguồn phát';
   for (const control of ['player-start', 'player-retry', 'player-external']) document.getElementById(control).hidden = true;
 
   if (source.externalUrl) {
@@ -1123,7 +1126,7 @@ function showPlayerSources(id, sources, message) {
   state.sourceChoices = { id, sources };
   const selected = id === state.episodeId ? sources.indexOf(state.activeSource) : -1;
   show(document.getElementById('player-source-options'), UI.PlayerSources, {
-    sources: sources.map(source => ({ name: source.name, audio: audioMode(source) })), selected, message
+    sources: sources.map(source => ({ audio: audioMode(source) })), selected, message
   });
   if (!dialog.open) dialog.showModal();
 }
@@ -1217,7 +1220,6 @@ function loadVideoSource(video, preferred, statusEl) {
   const movieIsSeries = state.current?.type === 'series';
   const episodeId = state.episodeId || state.current?.id;
   const episodeProgress = () => watchedEpisode()?.episodes?.[episodeId];
-  const sourceLabel = document.getElementById('player-source');
   const startButton = document.getElementById('player-start');
   const retryButton = document.getElementById('player-retry');
   const externalLink = document.getElementById('player-external');
@@ -1321,7 +1323,6 @@ function loadVideoSource(video, preferred, statusEl) {
     startButton.hidden = true;
     retryButton.hidden = true;
     externalLink.hidden = true;
-    sourceLabel.textContent = source.name || source.title || 'Nguồn phát';
     notice(index ? 'Đang thử nguồn khác cùng phiên bản…' : 'Đang tải video…');
 
     function fail() {
@@ -1594,7 +1595,7 @@ function removeSaved(ids) {
 }
 
 function infoView(section, push = true) {
-  if (!isWebSurface) return home(push);
+  if (!isWebSurface && section !== 'credits') return home(push);
   setView(section, push);
   renderPage(UI.SupportPage, { section });
 }
@@ -1641,7 +1642,7 @@ async function copySupport() {
 }
 
 const views = { home, new: newest, movies, series, cinema, 'cinema-online': cinema, watched, resume, search, library,
-  about: push => infoView('about', push), help: push => infoView('help', push),
+  about: push => infoView('about', push), help: push => infoView('help', push), credits: push => infoView('credits', push),
   more: push => infoView('more', push) };
 
 document.addEventListener('click', event => {

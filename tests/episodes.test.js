@@ -56,6 +56,14 @@ test('search text survives state recreation including clearing', () => {
   assert.equal(f.run(`readStored('vietstream-search', 'fallback')`), '');
 });
 
+test('page errors never render upstream details', () => {
+  const f = fixture();
+  f.run(`error(Object.assign(new Error('API 502 at provider.example.test'), {status: 502}));`);
+  const html = f.elements.get('app-content').innerHTML;
+  assert.match(html, /Chưa tải được nội dung/);
+  assert.doesNotMatch(html, /API|502|provider\.example\.test/);
+});
+
 test('home renders the first featured film together with the cinema rail', async () => {
   const f = fixture();
   f.context.fetch = async path => ({ ok: true, json: async () => ({
