@@ -9,7 +9,7 @@ function fixture({ capture = require('../src/voice-capture') } = {}) {
   const elements = new Map();
   function element() {
     return { innerHTML: '', hidden: false, textContent: '', dataset: {},
-      setAttribute() {}, focus() {}, append() {}, classList: { add() {}, remove() {}, toggle() {} },
+      setAttribute() {}, focus() {}, append() {}, remove() {}, classList: { add() {}, remove() {}, toggle() {} },
       querySelector(id) { return elements.get(id) || elements.set(id, element()).get(id); } };
   }
   const storage = new Map();
@@ -66,6 +66,28 @@ test('home renders the first featured film together with the cinema rail', async
   const html = f.elements.get('app-content').innerHTML;
   assert.match(html, /class="hero"[^]*<h1>Phim nổi bật đầu tiên<\/h1>/);
   assert.match(html, /id="cinema"[^]*Phim chiếu rạp/);
+  assert.doesNotMatch(html, />Xem tiếp<\/h2>/);
+});
+
+test('movie cards use one status ribbon and a rating slot even when source votes are missing', () => {
+  const { createElement } = require('react');
+  const { KKphimProvider } = require('../src/providers/kkphim');
+  const provider = new KKphimProvider({ prefix: 'kk_' });
+  const completed = provider.toMeta(provider.normalizeItem({
+    slug: 'series', name: 'Một bộ phim', type: 'series', episode_current: 'Trọn bộ (12/12)',
+    tmdb: { vote_average: '7.4', vote_count: '18' }
+  }, 'series'));
+  const movie = provider.toMeta(provider.normalizeItem({
+    slug: 'movie', name: 'Một phim lẻ', type: 'single', quality: 'UHD',
+    tmdb: { vote_average: 9, vote_count: 2 }
+  }));
+  const html = renderToStaticMarkup(createElement(UI.CatalogPage, { title: 'Phim', items: [completed, movie] }));
+  assert.equal((html.match(/class="ant-ribbon ant-ribbon-placement-start movie-ribbon\b/g) || []).length, 2);
+  assert.equal((html.match(/class="ant-ribbon-corner"/g) || []).length, 2);
+  assert.match(html, /data-tone="complete"[^>]*>Trọn bộ/);
+  assert.match(html, /data-tone="quality"[^>]*>4K/);
+  assert.match(html, /aria-label="Điểm 7,4 trên 10"/);
+  assert.match(html, /aria-label="Chưa có điểm"/);
 });
 
 test('voice search requests Vietnamese speech and submits the transcript as a movie query', () => {

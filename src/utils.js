@@ -50,6 +50,12 @@ function normTitle(str) {
     .trim();
 }
 
+function tmdbRating(votes) {
+  const rating = Number(votes?.vote_average);
+  const count = Number(votes?.vote_count);
+  return Number.isInteger(count) && count >= 10 && rating > 0 && rating <= 10 ? rating : undefined;
+}
+
 function stripHtml(str) {
   if (!str) return '';
   return String(str).replace(/<[^>]*>?/gm, '').replace(/\s+/g, ' ').trim();
@@ -157,6 +163,7 @@ module.exports = {
   getJson,
   getText,
   normTitle,
+  tmdbRating,
   stripHtml,
   parseEpNum,
   providerMovieType,

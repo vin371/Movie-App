@@ -77,11 +77,18 @@ test('Cinema has no technical credit button; attribution remains in About', () =
   assert.match(about,/not endorsed or certified by TMDB/);
 });
 
-test('the hosted app exposes the existing About footer on the library screen', () => {
+test('cinema credits have a dedicated collapsed section for the app', () => {
+  const { createElement } = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { CinemaCatalog } = require('../dist/render-web.cjs');
   const css = require('node:fs').readFileSync('src/mobile-app.css','utf8');
-  assert.match(css,/#cpmv-shell\[data-surface="app"\]\[data-screen="library"\] \.site-footer\s*\{\s*display:\s*block/);
-  const {renderShell} = require('../dist/render-web.cjs');
-  assert.match(renderShell(), /<footer[\s\S]*?data-view="about"[^>]*>Giới thiệu<\/button>/);
+  assert.doesNotMatch(css, /\[data-surface="app"\][^{]*\.site-footer\s*\{/);
+  const html = renderToStaticMarkup(createElement(CinemaCatalog, {
+    source: { page: { items: [], more: false } }, showCredits: true
+  }));
+  assert.match(html, /<details class="cinema-credits"><summary>Nguồn dữ liệu<\/summary>/);
+  assert.match(html, /tmdb-logo\.svg/);
+  assert.doesNotMatch(html, /Giới thiệu|Trợ giúp/);
 });
 
 test('weekly cinema requests the Vietnamese release window and continues older after pagination', async () => {
@@ -119,4 +126,51 @@ test('now-playing catalogue includes later pages and sorts newest releases first
     return { total_pages: 3, results: [{ id: page, title: 'Phim ' + page, release_date: dates[page - 1] }] };
   } });
   assert.deepEqual((await cinema.list()).map(movie => movie.id), ['tmdb_3', 'tmdb_2', 'tmdb_1']);
+});
+
+test('cinema timeline merges this week with recent playing films, applies Moveek dates and uses reliable TMDB scores', async () => {
+  const { createCinema } = require('../src/cinema');
+  const movie = (id, title, release_date, votes, popularity) =>
+    ({ id, title, release_date, vote_average: 7.4, vote_count: votes, popularity });
+  const cinema = createCinema({
+    token: 'fixture', today: () => '2026-12-23',
+    moveekFeed: async () => ({ items: [
+      { title: 'Suất Chiếu Mùa Đông', tmdbId: 4, releaseDate: '2026-12-25' },
+      { title: 'Ngày cũ', releaseDate: '2026-12-20', nowPlaying: true }
+    ] }),
+    request: async url => {
+      const { pathname, searchParams } = new URL(url);
+      if (pathname.endsWith('now_playing')) return { results: [
+        movie(2, 'Ngày Cũ', '2026-12-19', 4, 40), movie(3, 'Quá cũ', '2026-10-01', 50, 300)
+      ] };
+      if (pathname.endsWith('/4')) return movie(4, 'Suất Chiếu Mùa Đông', '2026-12-24', 15, 100);
+      assert.equal(searchParams.get('region'), 'VN');
+      assert.equal(searchParams.get('release_date.lte'), '2026-12-27');
+      return { total_pages: 2, results: [movie(1, 'Phim mới', '2026-12-23', 100, 80)] };
+    }
+  });
+  const result = await cinema.timeline(0, 1);
+  assert.deepEqual(result.items.map(item => [item.id, item.released, item.rating, item.hot]), [
+    ['tmdb_4', '2026-12-25', 7.4, true],
+    ['tmdb_1', '2026-12-23', 7.4, true],
+    ['tmdb_2', '2026-12-20', undefined, false]
+  ]);
+  assert.equal(result.items[2].nowPlaying, true);
+  assert.equal(result.more, true);
+});
+
+test('future timeline uses the full Vietnamese week when Moveek is unavailable', async () => {
+  const { createCinema } = require('../src/cinema');
+  const cinema = createCinema({
+    token: 'fixture', today: () => '2026-12-23',
+    moveekFeed: async () => { throw new Error('unavailable'); },
+    request: async url => {
+      const { searchParams } = new URL(url);
+      assert.equal(searchParams.get('release_date.gte'), '2026-12-28');
+      assert.equal(searchParams.get('release_date.lte'), '2027-01-03');
+      return { results: [{ id: 1, title: 'Sắp chiếu', release_date: '2027-01-01' }] };
+    }
+  });
+  const result = await cinema.timeline(-1, 1);
+  assert.equal(result.items[0].released, '2027-01-01');
 });

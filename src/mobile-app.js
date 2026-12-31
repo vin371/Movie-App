@@ -7,9 +7,11 @@ const app = document.getElementById('app-content');
 const appMode = window.VietStreamAndroid ? 'android'
   : (window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone) ? 'pwa' : 'browser';
 const shellElement = document.getElementById('cpmv-shell');
+const isWebSurface = appMode === 'browser' && /^\/web\/?$/.test(window.location?.pathname || '');
 if (shellElement) {
   shellElement.dataset.mode = appMode;
-  shellElement.dataset.surface = appMode === 'browser' && /^\/web\/?$/.test(window.location?.pathname || '') ? 'web' : 'app';
+  shellElement.dataset.surface = isWebSurface ? 'web' : 'app';
+  if (!isWebSurface) shellElement.querySelector?.('.site-footer')?.remove();
 }
 const headerSearch = document.getElementById('site-search');
 const headerSearchInput = headerSearch?.elements?.q;
@@ -107,7 +109,7 @@ function watchedEpisode() {
   return readStored('vietstream-progress', {})[state.current?.id];
 }
 function rememberEpisode(id, position) {
-  const { id: movieId, name, type, poster, background, releaseInfo, year } = state.current;
+  const { id: movieId, name, type, poster, background, releaseInfo, year, rating } = state.current;
   const history = readStored('vietstream-progress', {});
   const previous = history[movieId];
   const episodes = { ...previous?.episodes };
@@ -116,7 +118,7 @@ function rememberEpisode(id, position) {
   const entry = { ...episodes[id], ...position, episodeTitle, updated: Date.now(), dismissed: false };
   delete episodes[id];
   episodes[id] = entry;
-  const movie = { id: movieId, name, type, poster, background, releaseInfo, year };
+  const movie = { id: movieId, name, type, poster, background, releaseInfo, year, rating: rating ?? previous?.movie?.rating };
   const record = {
     id, movie, updated: Date.now(), episodeTitle,
     episodes: Object.fromEntries(Object.entries(episodes).slice(-200))
@@ -471,8 +473,8 @@ async function home(push = true) {
     cinema: ['movie', 'kkphim-chieu-rap']
   };
   // Start cinema in parallel, but do not delay the existing home if TMDB is slow.
-  const nowPlaying = loadCinemaWeek({ week: 0, page: 1 }).then(result => result.items.length
-    ? { ...cinemaFeed(result.items), weekly: true }
+  const nowPlaying = loadCinemaWeek({ week: 0, page: 1, timeline: true }).then(result => result.items.length || result.future || result.past
+    ? { ...cinemaFeed(result.items), timeline: result }
     : loadCinema().then(cinemaFeed)).catch(() => loadCinema().then(cinemaFeed).catch(() => cinemaFeed([])));
   const results = await Promise.all(Object.entries(configs).map(async ([key, [type, id]]) =>
     [key, catalogFeed(type, id, await catalog(type, id).catch(() => []))]));
@@ -491,7 +493,7 @@ async function home(push = true) {
   renderPage(UI.Home, {
     featured: [...new Map(state.items.filter(item => item.background).map(item => [item.id, item])).values()].slice(0, 5),
     movie: state.items.find(item => item.background) || state.items[0] || feeds.nowPlaying?.page.items[0],
-    feeds, nowPlaying, entries: continueEntries().slice(0, 8), removeProgress
+    feeds, nowPlaying, loadTimeline: (cursor, signal) => loadCinemaWeek({ ...cursor, timeline: true }, signal)
   });
 }
 
@@ -515,21 +517,23 @@ async function loadCinema() {
   const result = await api('/api/cinema');
   return Array.isArray(result.items) ? result.items : [];
 }
-function loadCinemaWeek({ week, page }, signal) {
-  return api('/api/cinema/weeks?' + new URLSearchParams({ week, page }), { signal });
+function loadCinemaWeek({ week, page, timeline = false }, signal) {
+  const endpoint = timeline ? 'timeline' : 'weeks';
+  return api('/api/cinema/' + endpoint + '?' + new URLSearchParams({ week, page }), { signal });
 }
 async function cinema(push = true) {
   const request = setView('cinema', push);
+  const options = { loadWeek: loadCinemaWeek, showCredits: !isWebSurface };
   status('Đang tải phim chiếu rạp…');
   try {
     const current = await loadCinema().catch(() => []);
     const items = current.length ? current : await catalog('movie', 'kkphim-chieu-rap');
     if (request !== state.viewRequest) return;
     state.items = items;
-    renderPage(UI.CinemaCatalog, { source: current.length ? cinemaFeed(items) : catalogFeed('movie', 'kkphim-chieu-rap', items), loadWeek: loadCinemaWeek });
+    renderPage(UI.CinemaCatalog, { ...options, source: current.length ? cinemaFeed(items) : catalogFeed('movie', 'kkphim-chieu-rap', items) });
   } catch {
     if (request !== state.viewRequest) return;
-    renderPage(UI.CinemaCatalog, { source: cinemaFeed([]), loadWeek: loadCinemaWeek });
+    renderPage(UI.CinemaCatalog, { ...options, source: cinemaFeed([]) });
   }
 }
 const followed = () => readStored('vietstream-following', []);
@@ -1590,6 +1594,7 @@ function removeSaved(ids) {
 }
 
 function infoView(section, push = true) {
+  if (!isWebSurface) return home(push);
   setView(section, push);
   renderPage(UI.SupportPage, { section });
 }

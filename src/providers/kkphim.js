@@ -1,7 +1,7 @@
 'use strict';
 
 const BaseProvider = require('./base');
-const { getJson, stripHtml, mapImageUrl, parseEpNum, qualityFromText, cached, providerMovieType } = require('../utils');
+const { getJson, stripHtml, mapImageUrl, parseEpNum, qualityFromText, cached, providerMovieType, tmdbRating } = require('../utils');
 const { CONFIG } = require('../config');
 
 // Nguồn KKphim — API công khai tại https://phimapi.com
@@ -48,6 +48,7 @@ class KKphimProvider extends BaseProvider {
       originalName: item.origin_name,
       alternateNames: Array.isArray(item.alternative_names) ? item.alternative_names : undefined,
       season: item.tmdb?.season || undefined,
+      rating: tmdbRating(item.tmdb),
       year: item.year,
       type: providerMovieType(item, fallbackType),
       poster: mapImageUrl(item.poster_url, this.cfg.cdnImage),
@@ -75,6 +76,8 @@ class KKphimProvider extends BaseProvider {
       background: it.background,
       releaseInfo: [it.quality, it.lang, it.year].filter(Boolean).join(' · ') || (it.year ? String(it.year) : undefined),
       year: it.year,
+      quality: it.quality,
+      rating: it.rating,
       genres: it.genres,
       country: it.country,
       latestEpisode: it.type === 'series' ? it.latestEpisode : undefined,
@@ -149,6 +152,7 @@ class KKphimProvider extends BaseProvider {
         originalName: m.origin_name,
         alternateNames: Array.isArray(m.alternative_names) ? m.alternative_names : undefined,
         season: m.tmdb?.season || undefined,
+        rating: tmdbRating(m.tmdb),
         latestEpisode: m.episode_current,
         status: m.status,
         year: m.year,

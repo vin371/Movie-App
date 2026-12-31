@@ -10,7 +10,7 @@ const { router: hlsRouter, getBaseUrl, b64e } = require('./hls-proxy');
 const { buildManifest, enabledProviders } = require('./manifest');
 const { createMovieSearch } = require('./movie-search');
 const { loadMovieInfo } = require('./movie-info');
-const { createCinema, matchOnline, MAX_CINEMA_WEEKS } = require('./cinema');
+const { createCinema, matchOnline, MAX_CINEMA_WEEKS, MAX_UPCOMING_WEEKS, MAX_TIMELINE_PAGES } = require('./cinema');
 const cinema = createCinema();
 const { withEpisodeArtwork } = require('./episode-artwork');
 const { cdnVideoUrl } = require('./media-cdn');
@@ -252,6 +252,23 @@ router.get('/api/cinema/weeks', async (req, res) => {
   const result = await cinema.week(Number(week), Number(page));
   if (!result) return res.status(503).json({ error: 'Chưa tải được phim rạp' });
   res.json(result);
+});
+router.get('/api/cinema/timeline', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const week = req.query.week ?? '0';
+  const page = req.query.page ?? '1';
+  if (typeof week !== 'string' || !/^-?\d{1,2}$/.test(week) || Number(week) < -MAX_UPCOMING_WEEKS || Number(week) >= MAX_CINEMA_WEEKS ||
+      typeof page !== 'string' || !/^[1-9]\d?$/.test(page) || Number(page) > MAX_TIMELINE_PAGES) {
+    return res.status(400).json({ error: 'Yêu cầu không hợp lệ' });
+  }
+  const timeline = await cinema.timeline(Number(week), Number(page));
+  if (!timeline) return res.status(503).json({ error: 'Chưa tải được phim rạp' });
+  const nextWeek = direction => {
+    const offset = Number(week) + direction;
+    return offset >= -MAX_UPCOMING_WEEKS && offset < MAX_CINEMA_WEEKS ? { week: offset, page: 1 } : null;
+  };
+  const nextPage = timeline.more ? { week: Number(week), page: Number(page) + 1 } : null;
+  res.json({ ...timeline, future: Number(week) < 0 && nextPage || nextWeek(-1), past: nextPage || nextWeek(1) });
 });
 router.get('/api/cinema/:id', async (req, res) => {
   const movie = await cinema.detail(req.params.id);

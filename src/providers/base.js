@@ -157,6 +157,8 @@ class BaseProvider {
       season: d.season,
       latestEpisode: d.latestEpisode,
       status: d.status,
+      rating: d.rating,
+      quality: d.quality,
       poster: d.poster,
       posterShape: 'poster',
       background: d.background || d.poster,

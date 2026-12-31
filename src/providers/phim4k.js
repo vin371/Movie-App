@@ -1,7 +1,7 @@
 'use strict';
 
 const BaseProvider = require('./base');
-const { stripHtml, mapImageUrl, cached, extractUrlParam, getText, providerMovieType } = require('../utils');
+const { stripHtml, mapImageUrl, cached, extractUrlParam, getText, providerMovieType, tmdbRating } = require('../utils');
 const { CONFIG } = require('../config');
 
 // Nguồn Phim4K — hệ VSMOV (vsmov.com/api), format tương tự OPhim.
@@ -15,6 +15,9 @@ class Phim4kProvider extends BaseProvider {
       originalName: item.origin_name,
       alternateNames: Array.isArray(item.alternative_names) ? item.alternative_names : undefined,
       season: item.tmdb?.season || undefined,
+      rating: tmdbRating(item.tmdb),
+      latestEpisode: item.episode_current,
+      status: item.status,
       year: item.year,
       type: providerMovieType(item, fallbackType),
       // VSMOV names these fields opposite to their actual image shapes:
@@ -41,6 +44,10 @@ class Phim4kProvider extends BaseProvider {
       background: it.background,
       releaseInfo: [it.quality, it.lang, it.year].filter(Boolean).join(' · ') || (it.year ? String(it.year) : undefined),
       year: it.year,
+      quality: it.quality,
+      rating: it.rating,
+      latestEpisode: it.type === 'series' ? it.latestEpisode : undefined,
+      status: it.status,
       imdbId: it.imdbId || undefined
     };
   }
@@ -88,6 +95,9 @@ class Phim4kProvider extends BaseProvider {
         originalName: m.origin_name,
         alternateNames: Array.isArray(m.alternative_names) ? m.alternative_names : undefined,
         season: m.tmdb?.season || undefined,
+        rating: tmdbRating(m.tmdb),
+        latestEpisode: m.episode_current,
+        status: m.status,
         year: m.year,
         type: providerMovieType(m, 'movie', servers),
         quality: m.quality,

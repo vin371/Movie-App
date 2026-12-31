@@ -1,7 +1,7 @@
 'use strict';
 
 const BaseProvider = require('./base');
-const { getJson, stripHtml, mapImageUrl, cached, extractUrlParam, providerMovieType } = require('../utils');
+const { getJson, stripHtml, mapImageUrl, cached, extractUrlParam, providerMovieType, tmdbRating } = require('../utils');
 
 // Nguồn OPhim — format API /v1/api của mã nguồn OPhim (ophim1.cc, ophim.live và các site chạy mã nguồn này).
 // OPhim gốc đã ngừng hoạt động; domain có thể thay đổi -> cấu hình qua OPHIM_API_URL.
@@ -15,6 +15,9 @@ class OphimProvider extends BaseProvider {
       originalName: item.origin_name,
       alternateNames: Array.isArray(item.alternative_names) ? item.alternative_names : undefined,
       season: item.tmdb?.season || undefined,
+      rating: tmdbRating(item.tmdb),
+      latestEpisode: item.episode_current,
+      status: item.status,
       year: item.year,
       type: providerMovieType(item, fallbackType),
       poster: mapImageUrl(item.poster_url, item.poster_url && /^https?:/i.test(item.poster_url) ? null : this.cfg.cdnImage),
@@ -39,6 +42,10 @@ class OphimProvider extends BaseProvider {
       background: it.background,
       releaseInfo: [it.quality, it.lang, it.year].filter(Boolean).join(' · ') || (it.year ? String(it.year) : undefined),
       year: it.year,
+      quality: it.quality,
+      rating: it.rating,
+      latestEpisode: it.type === 'series' ? it.latestEpisode : undefined,
+      status: it.status,
       imdbId: it.imdbId || undefined
     };
   }
@@ -87,6 +94,9 @@ class OphimProvider extends BaseProvider {
         originalName: m.origin_name,
         alternateNames: Array.isArray(m.alternative_names) ? m.alternative_names : undefined,
         season: m.tmdb?.season || undefined,
+        rating: tmdbRating(m.tmdb),
+        latestEpisode: m.episode_current,
+        status: m.status,
         year: m.year,
         type: providerMovieType(m, 'movie', servers),
         quality: m.quality,

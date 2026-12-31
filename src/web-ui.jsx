@@ -1,4 +1,6 @@
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { StyleProvider, legacyLogicalPropertiesTransformer } from '@ant-design/cssinjs';
+import Ribbon from 'antd/es/badge/Ribbon';
 import { Button, Icon, Pressable } from './web-controls';
 
 export { Icon };
@@ -49,18 +51,67 @@ function Poster({ src, className = 'poster', lazy = false }) {
     : <div className={className} />;
 }
 
-function MovieCard({ item, eager, selection, children }) {
+const ratingFormat = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const currentCinemaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+const ribbonTransformers = [legacyLogicalPropertiesTransformer];
+const ribbonPalette = {
+  hot: ['#b9a3f5', '#181222'],
+  upcoming: ['#352b46', '#e8def7'],
+  complete: ['#20392f', '#d2f0e2'],
+  default: ['#201f27', '#f4f2f7']
+};
+
+function MovieRating({ rating }) {
+  const score = Number.isFinite(rating) && rating > 0 && rating <= 10 ? ratingFormat.format(rating) : null;
+  return <span className="movie-rating" data-rated={Boolean(score)} role="img"
+    aria-label={score ? `Điểm ${score} trên 10` : 'Chưa có điểm'} title={score ? `${score}/10` : 'Chưa có điểm'}>
+    <Icon name="star" />{score || '—'}
+  </span>;
+}
+
+function movieRibbon(movie) {
+  if (movie.hot) return { label: 'HOT', tone: 'hot' };
+  if (movie.cinema) {
+    if (movie.released > currentCinemaDate.format(new Date())) return { label: 'Sắp chiếu', tone: 'upcoming' };
+    return { label: movie.nowPlaying ? 'Đang chiếu' : 'Chiếu rạp', tone: 'cinema' };
+  }
+  if (movie.type === 'series') {
+    const status = String(movie.status || '').toLowerCase();
+    const episode = String(movie.latestEpisode || '');
+    if (['completed', 'complete', 'ended'].includes(status) || /^(hoàn tất|trọn bộ|full)(?:\s|\(|$)/i.test(episode)) {
+      return { label: 'Trọn bộ', tone: 'complete' };
+    }
+    if (status === 'ongoing' || /^tập\s*\d/i.test(episode)) return { label: 'Đang cập nhật', tone: 'upcoming' };
+  }
+  const quality = String(movie.quality || movie.releaseInfo?.split(' · ')[0] || '').trim().toUpperCase();
+  if (['4K', 'UHD', 'FHD', 'HD', 'SD'].includes(quality)) return { label: quality === 'UHD' ? '4K' : quality, tone: 'quality' };
+  return { label: movie.type === 'series' ? 'Phim bộ' : 'Phim lẻ', tone: 'type' };
+}
+
+function MovieCard({ item, eager, selection, children, compactDate = false }) {
   const saved = useSyncExternalStore(subscribeLibrary, () => libraryIds, () => emptyLibrary).has(item.id);
+  const ribbon = movieRibbon(item);
+  const [ribbonColor, ribbonTextColor] = ribbonPalette[ribbon.tone] || ribbonPalette.default;
+  const release = String(item.releaseInfo || '').split(' · ');
+  if (ribbon.tone === 'quality' && release[0]?.toUpperCase().replace(/^UHD$/, '4K') === ribbon.label) release.shift();
+  const info = item.latestEpisode || release.join(' · ') || item.year;
   return <article className="movie-tile">
     <Pressable className="card" data-action={selection ? undefined : "detail"} aria-pressed={selection?.has(item.id)} onPress={selection ? () => selection.toggle(item.id) : undefined} data-id={item.id} data-type={item.type || 'movie'}>
-    <div className="poster-frame">
-      <Poster src={item.poster || item.background} lazy={!eager} />
-    </div>
+    <StyleProvider hashPriority="high" transformers={ribbonTransformers}>
+      <Ribbon placement="start" className="movie-ribbon" color={ribbonColor}
+        text={<span data-tone={ribbon.tone} style={{ color: ribbonTextColor }}
+          aria-label={ribbon.tone === 'hot' ? 'Phim nổi bật' : undefined}>{ribbon.label}</span>}>
+        <div className="poster-frame"><Poster src={item.poster || item.background} lazy={!eager} /></div>
+      </Ribbon>
+    </StyleProvider>
     <div className="card-body">
       <div className="card-title">{item.name}</div>
-      {item.cinema
-        ? item.released && <time className="card-info" dateTime={item.released}>{item.released.split('-').reverse().join('/')}</time>
-        : <div className="card-info">{item.latestEpisode || item.releaseInfo || item.year || (item.type === 'series' ? 'Phim bộ' : 'Phim lẻ')}</div>}
+      <div className="movie-card-meta">
+        <MovieRating rating={item.rating} />
+        {item.cinema && item.released
+          ? <time className="card-info" dateTime={item.released}>{item.released.split('-').reverse().slice(0, compactDate ? 2 : 3).join('/')}</time>
+          : info && <span className="card-info">{info}</span>}
+      </div>
     </div>
     </Pressable>
     {!selection && (children || (saved && <ItemActions label={item.name}><Button data-action="library-remove" data-id={item.id}>Bỏ lưu</Button></ItemActions>))}
@@ -265,8 +316,10 @@ function ResumeCard({ entry, selection, onOptions }) {
       aria-pressed={selection?.active ? selection.has(id) : undefined}
       data-type={entry.movie.type} data-id={id} data-episode={entry.id}>
       <Poster src={entry.movie.background || entry.movie.poster} lazy />
-      <span><strong>{entry.movie.name}</strong><small>{entry.episodeTitle || (entry.movie.type === 'series' ? 'Tập gần nhất' : 'Phim lẻ')}
-        {entry.duration > entry.position && entry.position > 0 ? ` · Còn ${Math.ceil((entry.duration - entry.position) / 60)} phút` : ''}</small>
+      <span><strong>{entry.movie.name}</strong><span className="resume-card-meta"><MovieRating rating={entry.movie.rating} />
+        <small>{entry.episodeTitle || (entry.movie.type === 'series' ? 'Tập gần nhất' : 'Phim lẻ')}
+          {entry.duration > entry.position && entry.position > 0 ? ` · Còn ${Math.ceil((entry.duration - entry.position) / 60)} phút` : ''}</small>
+      </span>
         <Progress entry={entry} /></span>
     </Pressable>
     {selection?.active ? <span className="selection-marker" aria-hidden="true">{selection.has(id) && <Icon name="check" />}</span> : null}
@@ -386,7 +439,7 @@ function FeaturedHero({ movies }) {
     {(movie.background || movie.poster) && <img className="hero-image" src={movie.background || movie.poster} alt="" fetchpriority={index === 0 ? 'high' : 'auto'} />}
     <div className="hero-inner"><div className="hero-content">
       <h1>{movie.name}</h1>
-      <div className="meta-line"><span>{movie.type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</span><span>{movie.year || movie.releaseInfo}</span></div>
+      <div className="meta-line"><MovieRating rating={movie.rating} /><span>{movie.type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</span><span>{movie.year || movie.releaseInfo}</span></div>
       {movie.description && <p className="hero-copy">{movie.description}</p>}
       <div className="actions">
         <Button className="primary" data-action="detail" data-id={movie.id} data-type={movie.type || 'movie'}><Icon name="play" />Xem phim</Button>
@@ -396,18 +449,19 @@ function FeaturedHero({ movies }) {
   </section>;
 }
 
-export function Home({ movie, featured = [], feeds, nowPlaying, entries, removeProgress }) {
+export function Home({ movie, featured = [], feeds, nowPlaying, loadTimeline }) {
   const [cinema, setCinema] = useState(feeds.nowPlaying);
   useEffect(() => {
     let active = true;
-    nowPlaying?.then(feed => { if (active && feed.page.items.length) setCinema(feed); });
+    nowPlaying?.then(feed => { if (active && (feed.timeline || feed.page.items.length)) setCinema(feed); });
     return () => { active = false; };
   }, [nowPlaying]);
   return <>
     <FeaturedHero movies={featured.length ? featured : movie ? [movie] : []} />
     <div className="home-content">
-      <CinemaSpotlight items={cinema?.page.items || []} weekly={cinema?.weekly} fallback={feeds.cinema} />
-      <ContinueShelf entries={entries} removeProgress={removeProgress} />
+      {cinema?.timeline && loadTimeline
+        ? <CinemaTimeline initial={cinema.timeline} loadTimeline={loadTimeline} />
+        : <CinemaSpotlight items={cinema?.page.items || []} fallback={feeds.cinema} />}
       <nav className="home-categories" aria-label="Khám phá danh mục">
         {[['new', 'Phim mới'], ['movies', 'Phim lẻ'], ['cinema', 'Chiếu rạp'], ['series', 'Thể loại']].map(([view, name]) =>
           <Button key={view} className="secondary" data-view={view}>{name}</Button>)}
@@ -434,14 +488,138 @@ export function PagedCatalog({ title, source, empty }) {
   return <><CatalogPage title={title} items={feed.page.items} empty={empty} /><FeedEnd feed={feed} /></>;
 }
 
-function CinemaSpotlight({ items, weekly, fallback }) {
+function CinemaSpotlight({ items, fallback }) {
   if (!items.length) return fallback?.page.items.length
     ? <MovieRail id="cinema" title="Phim chiếu rạp" source={fallback} view="cinema" />
     : null;
   const ordered = [...items].sort((a, b) => (b.released || '').localeCompare(a.released || '') || (b.popularity || 0) - (a.popularity || 0));
   return <section className="cinema-spotlight" aria-labelledby="cinema-spotlight-title">
-    <div className="section-head"><h2 id="cinema-spotlight-title">{weekly ? 'Phim rạp mới tuần này' : 'Rạp hôm nay'}</h2><BrowseAll view="cinema" /></div>
+    <div className="section-head"><h2 id="cinema-spotlight-title">Rạp hôm nay</h2><BrowseAll view="cinema" /></div>
     <MovieGrid items={ordered.slice(0, 6)} className="cinema-spotlight-grid" />
+  </section>;
+}
+
+const timelineStep = { future: -1, past: 1 };
+const timelineDirections = Object.keys(timelineStep);
+
+function scrollCinemaRail(node, direction) {
+  const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+  node.scrollBy({ left: timelineStep[direction] * node.clientWidth * 0.8, behavior });
+}
+
+function CinemaTimeline({ initial, loadTimeline }) {
+  const [feed, setFeed] = useState({ items: initial.items, future: initial.future, past: initial.past });
+  const [status, setStatus] = useState({});
+  const requests = useRef({});
+  const rail = useRef(null);
+  const position = useRef(null);
+  const centered = useRef(false);
+
+  async function load(direction, manual = false) {
+    if (!feed[direction] || requests.current[direction]) return;
+    const controller = new AbortController();
+    requests.current[direction] = controller;
+    setStatus(value => ({ ...value, [direction]: 'loading' }));
+    try {
+      const page = await loadTimeline(feed[direction], controller.signal);
+      if (controller.signal.aborted) return;
+      const node = rail.current;
+      const left = node.getBoundingClientRect().left;
+      const first = Array.from(node.querySelectorAll('[data-cinema-item]')).find(card => card.getBoundingClientRect().right > left);
+      if (page.items.length && first) position.current = {
+        id: first.dataset.cinemaItem, offset: first.getBoundingClientRect().left - left, move: manual ? direction : null
+      };
+      setFeed(current => {
+        const movies = new Map(current.items.map(movie => [movie.id, movie]));
+        for (const movie of page.items) if (!movies.has(movie.id)) movies.set(movie.id, movie);
+        return { ...current, [direction]: page[direction], items: [...movies.values()]
+          .sort((a, b) => b.released.localeCompare(a.released) || b.popularity - a.popularity || a.id.localeCompare(b.id)) };
+      });
+      setStatus(value => ({ ...value, [direction]: '' }));
+    } catch {
+      if (!controller.signal.aborted) setStatus(value => ({ ...value, [direction]: 'error' }));
+    } finally {
+      if (requests.current[direction] === controller) delete requests.current[direction];
+    }
+  }
+
+  useLayoutEffect(() => {
+    const node = rail.current;
+    const left = node.getBoundingClientRect().left;
+    const cards = Array.from(node.querySelectorAll('[data-cinema-item]'));
+    if (!centered.current && cards.length) {
+      const firstReleased = cards.find(card => card.dataset.released <= initial.today);
+      if (firstReleased) node.scrollLeft += firstReleased.getBoundingClientRect().left - left - 4;
+      centered.current = true;
+    } else if (position.current) {
+      const { id, offset, move } = position.current;
+      const anchor = cards.find(card => card.dataset.cinemaItem === id);
+      if (anchor) node.scrollLeft += anchor.getBoundingClientRect().left - left - offset;
+      if (move) scrollCinemaRail(node, move);
+    }
+    position.current = null;
+  }, [feed.items, initial.today]);
+
+  useEffect(() => () => {
+    Object.values(requests.current).forEach(controller => controller.abort());
+  }, []);
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) load(entry.target.dataset.edge);
+      }
+    }, { root: rail.current, rootMargin: '0px 96px' });
+    for (const direction of timelineDirections) {
+      if (feed[direction] && !status[direction]) observer.observe(rail.current.querySelector(`[data-edge="${direction}"]`));
+    }
+    return () => observer.disconnect();
+  }, [feed, status]);
+
+  function step(direction) {
+    const node = rail.current;
+    const remaining = direction === 'future' ? node.scrollLeft : node.scrollWidth - node.clientWidth - node.scrollLeft;
+    if (remaining > 8) scrollCinemaRail(node, direction);
+    else load(direction, true);
+  }
+
+  const period = movie => movie.released > initial.today ? 'Sắp chiếu' : movie.released >= initial.start
+    ? 'Mới tuần này' : movie.nowPlaying ? 'Đang chiếu' : 'Đã chiếu';
+  return <section className="cinema-spotlight cinema-timeline" aria-labelledby="cinema-spotlight-title">
+    <div className="section-head">
+      <h2 id="cinema-spotlight-title">Phim mới ra rạp</h2>
+      <div className="cinema-timeline-actions">
+        <BrowseAll view="cinema" label="Xem tất cả phim chiếu rạp" />
+        <div className="cinema-timeline-arrows">
+          <Button className="secondary icon-button" aria-label="Về phim sắp chiếu" onPress={() => step('future')}><Icon name="prev" /></Button>
+          <Button className="secondary icon-button" aria-label="Về các tuần trước" onPress={() => step('past')}><Icon name="next" /></Button>
+        </div>
+      </div>
+    </div>
+    <div className="cinema-timeline-rail" role="region" aria-label="Lịch phim chiếu rạp" tabIndex={0} ref={rail}
+      onKeyDown={event => {
+        if (event.target !== rail.current || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+        event.preventDefault();
+        step(event.key === 'ArrowLeft' ? 'future' : 'past');
+      }}>
+      <span className="cinema-timeline-edge" data-edge="future" aria-hidden="true" />
+      {feed.items.map((movie, index) => {
+        const label = period(movie);
+        return <div className="cinema-timeline-item" key={movie.id} data-cinema-item={movie.id} data-released={movie.released}>
+          <span className="cinema-period">{(!index || period(feed.items[index - 1]) !== label) && label}</span>
+          <MovieCard item={movie} compactDate />
+        </div>;
+      })}
+      <span className="cinema-timeline-edge" data-edge="past" aria-hidden="true" />
+    </div>
+    {timelineDirections.some(direction => status[direction]) && <div className="cinema-timeline-status">
+      {timelineDirections.some(direction => status[direction] === 'loading') && <span role="status">Đang tải phim…</span>}
+      {timelineDirections.filter(direction => status[direction] === 'error').map(direction =>
+        <Button key={direction} className="secondary" onPress={() => load(direction)}>
+          {direction === 'future' ? 'Thử lại phim sắp chiếu' : 'Thử lại các tuần trước'}
+        </Button>)}
+    </div>}
+    {!feed.items.length && !feed.future && !feed.past && <p className="notice">Chưa có lịch phim chiếu rạp</p>}
   </section>;
 }
 
@@ -449,7 +627,7 @@ const cinemaDate = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-
 const formatCinemaDate = day => cinemaDate.format(new Date(day + 'T00:00:00Z'));
 
 function CinemaArchive({ loadWeek }) {
-  const [feed, setFeed] = useState({ groups: [], next: { week: 1, page: 1 }, empty: 0 });
+  const [feed, setFeed] = useState({ groups: [], next: { week: 1, page: 1 } });
   const [status, setStatus] = useState('');
   const active = useRef(null);
   const marker = useRef(null);
@@ -474,9 +652,8 @@ function CinemaArchive({ loadWeek }) {
       } else if (items.length) {
         groups.push({ start: result.start, end: result.end, items });
       }
-      const empty = items.length ? 0 : feed.empty + 1;
-      setFeed({ groups, next: result.next, empty: empty >= 3 ? 0 : empty });
-      setStatus(empty >= 3 && result.next ? 'paused' : '');
+      setFeed({ groups, next: result.next });
+      setStatus('');
     } catch {
       if (!controller.signal.aborted) setStatus('error');
     } finally {
@@ -503,13 +680,13 @@ function CinemaArchive({ loadWeek }) {
     {feed.next && <div ref={marker} className="cinema-archive-controls">
       {status === 'loading' && <p role="status">Đang tải phim…</p>}
       {status === 'error' && <p role="status">Chưa tải được các tuần trước</p>}
-      {status !== 'loading' && <Button className="secondary" onPress={load}>{status === 'error' ? 'Thử lại' : 'Tải thêm tuần'}</Button>}
+      {status === 'error' && <Button className="secondary" onPress={load}>Thử lại</Button>}
     </div>}
     {!feed.next && !feed.groups.length && <p className="notice">Chưa có phim trong các tuần trước</p>}
   </section>;
 }
 
-export function CinemaCatalog({ source, loadWeek }) {
+export function CinemaCatalog({ source, loadWeek, showCredits = false }) {
   const feed = useCatalogFeed(source);
   const [order, setOrder] = useState('recent');
   const hasCinemaDates = feed.page.items.some(item => item.cinema && item.released);
@@ -525,6 +702,7 @@ export function CinemaCatalog({ source, loadWeek }) {
       </select>}
     </header>
     {items.length ? <MovieGrid items={items} /> : <Empty><p>Chưa tải được danh sách phim chiếu rạp.</p></Empty>}
+    {showCredits && <details className="cinema-credits"><summary>Nguồn dữ liệu</summary><TmdbCredit /></details>}
     <FeedEnd feed={feed} />
     {loadWeek && <CinemaArchive loadWeek={loadWeek} />}
   </div>;
@@ -748,6 +926,12 @@ export function LibraryPage({ items, following, removeSaved }) {
   </div>;
 }
 
+function TmdbCredit() {
+  return <><p>Thông tin phim từ <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">
+    <img src="/pwa/tmdb-logo.svg" alt="TMDB" className="tmdb-credit-logo" />
+  </a></p><p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p></>;
+}
+
 export function SupportPage({ section }) {
   const titles = { more: 'Thêm', about: 'Giới thiệu', help: 'Trợ giúp' };
   return <div className="page support-page">
@@ -757,7 +941,7 @@ export function SupportPage({ section }) {
       <Button className="secondary" data-view="about">Giới thiệu</Button>
       <Button className="secondary" data-view="help">Trợ giúp</Button>
     </div>}
-    {section === 'about' && <><p>CPMV Play giúp bạn tìm phim, lưu Tủ phim và xem tiếp. Tủ phim và tiến độ xem được lưu riêng trên từng trình duyệt hoặc bản cài.</p><p>Dữ liệu phim rạp: <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer"><img src="/pwa/tmdb-logo.svg" alt="TMDB" className="tmdb-credit-logo" /></a></p><p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p></>}
+    {section === 'about' && <><p>CPMV Play giúp bạn tìm phim, lưu Tủ phim và xem tiếp. Tủ phim và tiến độ xem được lưu riêng trên từng trình duyệt hoặc bản cài.</p><TmdbCredit /></>}
     {section === 'help' && <p>Nếu một nguồn không phát, hãy thử lại hoặc chọn nguồn khác. Nếu cần liên hệ hỗ trợ, chọn Báo lỗi trong trình phát.</p>}
   </div>;
 }
