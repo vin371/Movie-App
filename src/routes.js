@@ -10,7 +10,7 @@ const { router: hlsRouter, getBaseUrl, b64e } = require('./hls-proxy');
 const { buildManifest, enabledProviders } = require('./manifest');
 const { createMovieSearch } = require('./movie-search');
 const { loadMovieInfo } = require('./movie-info');
-const { createCinema, matchOnline } = require('./cinema');
+const { createCinema, matchOnline, MAX_CINEMA_WEEKS } = require('./cinema');
 const cinema = createCinema();
 const { withEpisodeArtwork } = require('./episode-artwork');
 const { cdnVideoUrl } = require('./media-cdn');
@@ -240,6 +240,18 @@ router.get('/api/cinema', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const items = await cinema.list();
   res.json({ items });
+});
+router.get('/api/cinema/weeks', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const week = req.query.week ?? '0';
+  const page = req.query.page ?? '1';
+  if (typeof week !== 'string' || !/^\d{1,2}$/.test(week) || Number(week) >= MAX_CINEMA_WEEKS ||
+      typeof page !== 'string' || !/^[1-9]\d{0,2}$/.test(page) || Number(page) > 500) {
+    return res.status(400).json({ error: 'Yêu cầu không hợp lệ' });
+  }
+  const result = await cinema.week(Number(week), Number(page));
+  if (!result) return res.status(503).json({ error: 'Chưa tải được phim rạp' });
+  res.json(result);
 });
 router.get('/api/cinema/:id', async (req, res) => {
   const movie = await cinema.detail(req.params.id);

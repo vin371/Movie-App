@@ -360,7 +360,43 @@ export function ContinueShelf({ entries, page = false, history = false, removePr
   </section>;
 }
 
-export function Home({ movie, feeds, nowPlaying, entries, removeProgress }) {
+function FeaturedHero({ movies }) {
+  const [index, setIndex] = useState(0);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const movie = movies[index] || movies[0];
+  useEffect(() => {
+    const update = () => setHidden(document.hidden);
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
+  useEffect(() => {
+    if (movies.length < 2 || hovered || focused || hidden) return;
+    const timer = setTimeout(() => setIndex(current => (current + 1) % movies.length), 6000);
+    return () => clearTimeout(timer);
+  }, [index, movies.length, hovered, focused, hidden]);
+  if (!movie) return null;
+  return <section className="hero" aria-label="Phim nổi bật"
+    onPointerEnter={event => { if (event.pointerType === 'mouse') setHovered(true); }}
+    onPointerLeave={() => setHovered(false)}
+    onFocus={event => { if (event.target.matches(':focus-visible')) setFocused(true); }}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
+    {(movie.background || movie.poster) && <img className="hero-image" src={movie.background || movie.poster} alt="" fetchpriority={index === 0 ? 'high' : 'auto'} />}
+    <div className="hero-inner"><div className="hero-content">
+      <h1>{movie.name}</h1>
+      <div className="meta-line"><span>{movie.type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</span><span>{movie.year || movie.releaseInfo}</span></div>
+      {movie.description && <p className="hero-copy">{movie.description}</p>}
+      <div className="actions">
+        <Button className="primary" data-action="detail" data-id={movie.id} data-type={movie.type || 'movie'}><Icon name="play" />Xem phim</Button>
+        <LibraryButton movie={movie} />
+      </div>
+    </div></div>
+  </section>;
+}
+
+export function Home({ movie, featured = [], feeds, nowPlaying, entries, removeProgress }) {
   const [cinema, setCinema] = useState(feeds.nowPlaying);
   useEffect(() => {
     let active = true;
@@ -368,20 +404,9 @@ export function Home({ movie, feeds, nowPlaying, entries, removeProgress }) {
     return () => { active = false; };
   }, [nowPlaying]);
   return <>
-    {movie && <section className="hero" aria-label="Phim nổi bật">
-      {(movie.background || movie.poster) && <img className="hero-image" src={movie.background || movie.poster} alt="" fetchpriority="high" />}
-      <div className="hero-inner"><div className="hero-content">
-        <h1>{movie.name}</h1>
-        <div className="meta-line"><span>{movie.type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</span><span>{movie.year || movie.releaseInfo}</span></div>
-        {movie.description && <p className="hero-copy">{movie.description}</p>}
-        <div className="actions">
-          <Button className="primary" data-action="detail" data-id={movie.id} data-type={movie.type || 'movie'}><Icon name="play" />Xem phim</Button>
-          <LibraryButton movie={movie} />
-        </div>
-      </div></div>
-    </section>}
+    <FeaturedHero movies={featured.length ? featured : movie ? [movie] : []} />
     <div className="home-content">
-      <CinemaSpotlight items={cinema?.page.items || []} fallback={feeds.cinema} />
+      <CinemaSpotlight items={cinema?.page.items || []} weekly={cinema?.weekly} fallback={feeds.cinema} />
       <ContinueShelf entries={entries} removeProgress={removeProgress} />
       <nav className="home-categories" aria-label="Khám phá danh mục">
         {[['new', 'Phim mới'], ['movies', 'Phim lẻ'], ['cinema', 'Chiếu rạp'], ['series', 'Thể loại']].map(([view, name]) =>
@@ -409,34 +434,99 @@ export function PagedCatalog({ title, source, empty }) {
   return <><CatalogPage title={title} items={feed.page.items} empty={empty} /><FeedEnd feed={feed} /></>;
 }
 
-function CinemaSpotlight({ items, fallback }) {
+function CinemaSpotlight({ items, weekly, fallback }) {
   if (!items.length) return fallback?.page.items.length
     ? <MovieRail id="cinema" title="Phim chiếu rạp" source={fallback} view="cinema" />
     : null;
-  const ordered = [...items].sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+  const ordered = [...items].sort((a, b) => (b.released || '').localeCompare(a.released || '') || (b.popularity || 0) - (a.popularity || 0));
   return <section className="cinema-spotlight" aria-labelledby="cinema-spotlight-title">
-    <div className="section-head"><h2 id="cinema-spotlight-title">Rạp hôm nay</h2><BrowseAll view="cinema" /></div>
+    <div className="section-head"><h2 id="cinema-spotlight-title">{weekly ? 'Phim rạp mới tuần này' : 'Rạp hôm nay'}</h2><BrowseAll view="cinema" /></div>
     <MovieGrid items={ordered.slice(0, 6)} className="cinema-spotlight-grid" />
   </section>;
 }
 
-export function CinemaCatalog({ source }) {
+const cinemaDate = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
+const formatCinemaDate = day => cinemaDate.format(new Date(day + 'T00:00:00Z'));
+
+function CinemaArchive({ loadWeek }) {
+  const [feed, setFeed] = useState({ groups: [], next: { week: 1, page: 1 }, empty: 0 });
+  const [status, setStatus] = useState('');
+  const active = useRef(null);
+  const marker = useRef(null);
+  const seen = useRef(new Set());
+  async function load() {
+    if (!feed.next || active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setStatus('loading');
+    try {
+      const result = await loadWeek(feed.next, controller.signal);
+      if (controller.signal.aborted) return;
+      const items = result.items.filter(movie => {
+        if (seen.current.has(movie.id)) return false;
+        seen.current.add(movie.id);
+        return true;
+      });
+      const groups = [...feed.groups];
+      if (items.length && groups.at(-1)?.start === result.start) {
+        const last = groups.at(-1);
+        groups[groups.length - 1] = { ...last, items: [...last.items, ...items] };
+      } else if (items.length) {
+        groups.push({ start: result.start, end: result.end, items });
+      }
+      const empty = items.length ? 0 : feed.empty + 1;
+      setFeed({ groups, next: result.next, empty: empty >= 3 ? 0 : empty });
+      setStatus(empty >= 3 && result.next ? 'paused' : '');
+    } catch {
+      if (!controller.signal.aborted) setStatus('error');
+    } finally {
+      if (active.current === controller) active.current = null;
+    }
+  }
+  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => {
+    if (!feed.next || status || !marker.current || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      load();
+    }, { rootMargin: '0px 0px 240px' });
+    observer.observe(marker.current);
+    return () => observer.disconnect();
+  }, [feed, status]);
+  return <section className="cinema-archive" aria-labelledby="cinema-archive-title">
+    <h2 id="cinema-archive-title">Các tuần trước</h2>
+    {feed.groups.map(group => <section className="cinema-week" key={group.start}>
+      <h3>{formatCinemaDate(group.start)} – {formatCinemaDate(group.end)}</h3>
+      <MovieGrid items={group.items} className="grid cinema-archive-grid" />
+    </section>)}
+    {feed.next && <div ref={marker} className="cinema-archive-controls">
+      {status === 'loading' && <p role="status">Đang tải phim…</p>}
+      {status === 'error' && <p role="status">Chưa tải được các tuần trước</p>}
+      {status !== 'loading' && <Button className="secondary" onPress={load}>{status === 'error' ? 'Thử lại' : 'Tải thêm tuần'}</Button>}
+    </div>}
+    {!feed.next && !feed.groups.length && <p className="notice">Chưa có phim trong các tuần trước</p>}
+  </section>;
+}
+
+export function CinemaCatalog({ source, loadWeek }) {
   const feed = useCatalogFeed(source);
-  const [order, setOrder] = useState('popular');
+  const [order, setOrder] = useState('recent');
   const hasCinemaDates = feed.page.items.some(item => item.cinema && item.released);
   const items = order === 'recent'
-    ? feed.page.items.filter(item => item.cinema && item.released).sort((a, b) => b.released.localeCompare(a.released))
+    ? [...feed.page.items].sort((a, b) => (b.released || '').localeCompare(a.released || '') || (b.popularity || 0) - (a.popularity || 0))
     : [...feed.page.items].sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
   return <div className="page catalog-page">
     <header className="page-heading cinema-catalog-heading">
       <h1 className="page-title">Phim chiếu rạp</h1>
       {hasCinemaDates && <select aria-label="Sắp xếp phim rạp" value={order} onChange={event => setOrder(event.target.value)}>
+        <option value="recent">Mới nhất</option>
         <option value="popular">Nổi bật</option>
-        <option value="recent">Vừa chiếu</option>
       </select>}
     </header>
     {items.length ? <MovieGrid items={items} /> : <Empty><p>Chưa tải được danh sách phim chiếu rạp.</p></Empty>}
     <FeedEnd feed={feed} />
+    {loadWeek && <CinemaArchive loadWeek={loadWeek} />}
   </div>;
 }
 
@@ -767,7 +857,7 @@ export function Notice({ message }) {
 }
 
 export function EpisodePicker({
-  videos, last, pages, page, onJump, onRange, jumpId, player, seasons, season, onSeason, progress, audioModes, selectedAudio, audioError, onAudio, artwork
+  videos, last, pages, page, onJump, onRange, jumpId, player, pendingId, seasons, season, onSeason, progress, audioModes, selectedAudio, audioError, onAudio, artwork
 }) {
   const start = page * 25;
   return <div className={player ? 'episode-panel' : 'detail-episode-panel'}>
@@ -802,15 +892,17 @@ export function EpisodePicker({
     </form>}
     <div className={player ? 'episode-list' : 'detail-episode-list'}>{videos.slice(start, start + 25).map((video, index) => {
       const active = video.id === last;
+      const pending = player && video.id === pendingId;
       const saved = progress?.[video.id];
       const number = video.episode || String(video.title || '').match(/\d+/)?.[0] || start + index + 1;
       const title = video.title && !/^(?:tập|ep\.?)[\s.]*\d+$/i.test(video.title.trim()) ? video.title : `Tập ${number}`;
       const metadata = episodeWatchLabel(video.runtime, saved);
-      return <Pressable key={video.id} className={`episode-chip${active ? ' is-current' : ''}${video.id === jumpId ? ' is-jump-target' : ''}`} data-jump-target={video.id === jumpId || undefined} data-action={player ? 'player-episode' : 'streams'} data-id={video.id} aria-current={active || undefined}>
+      return <Pressable key={video.id} className={`episode-chip${active ? ' is-current' : ''}${video.id === jumpId ? ' is-jump-target' : ''}`} data-jump-target={video.id === jumpId || undefined} data-action={player ? 'player-episode' : 'streams'} data-id={video.id} aria-current={active || undefined} aria-busy={pending || undefined}>
         <EpisodeArt key={JSON.stringify([video.thumbnail, artwork])} thumbnail={video.thumbnail} artwork={artwork} number={number} progress={saved} live={player && active} />
         <span className="episode-row-main"><strong>{title}</strong>
           <span className="episode-meta-row">
             <small className="episode-watch-label" data-runtime={video.runtime} hidden={!metadata}>{metadata}</small>
+            {player && <small className="episode-playing episode-pending" hidden={!pending}>Đang mở tập</small>}
             {player && active && <small className="episode-playing">Đang phát</small>}
           </span>
         </span>

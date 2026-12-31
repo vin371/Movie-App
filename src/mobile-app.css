@@ -1120,3 +1120,11 @@ button .icon { width: 18px; height: 18px; }
 }
 #cpmv-shell[data-surface="app"] .cinema-trailer-dialog { inset: 0; width: 100%; height: 100%; max-height: none; margin: 0; border-radius: 0; padding-top: max(16px, env(safe-area-inset-top)); }
 #cpmv-shell[data-surface="app"] .cinema-trailer-frame { width: min(896px, 100%); margin-inline: auto; }
+
+.cinema-archive { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--line); }
+.cinema-archive h2 { margin: 0 0 16px; font-size: clamp(20px, 3vw, 28px); letter-spacing: -.025em; }
+.cinema-week { margin-block: 0 24px; }
+.cinema-week h3 { margin: 0 0 12px; color: var(--muted); font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cinema-archive-controls { min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.cinema-archive-controls p { margin: 0; color: var(--muted); }
+@media (max-width: 720px) { .cinema-archive-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

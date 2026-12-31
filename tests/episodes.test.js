@@ -25,7 +25,7 @@ function fixture() {
     },
     document: { getElementById(id) { return elements.get(id) || elements.set(id, element()).get(id); },
       createElement: element, querySelector: element, querySelectorAll: () => [], addEventListener() {} },
-    window: { scrollTo() {} }, navigator: {}, console, setTimeout, clearTimeout, clearInterval,
+    window: { scrollTo() {} }, navigator: {}, console, AbortController, URLSearchParams, setTimeout, clearTimeout, clearInterval,
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value),
       removeItem: key => storage.delete(key) }
   });
@@ -416,4 +416,44 @@ test('bulk removal and undo of saved movies leaves watching progress intact', ()
   assert.equal(f.run("saved().map(item => item.id).join(',')"), 'b');
   assert.equal(f.run("readStored('vietstream-progress',{}).a.id"), 'old');
   assert.equal(f.run('result.undo().length'), 3);
+});
+
+test('next-episode playback reuses prefetched sources and retries an empty prefetch', async () => {
+  const f = fixture();
+  let requests = 0;
+  let supplied = [];
+  f.context.fetch = async () => {
+    requests++;
+    const streams = supplied;
+    return { ok: true, json: async () => ({ streams }) };
+  };
+  f.run("state.current = { id: 'series', type: 'series' }; prefetchEpisodeSources(state.current, 'ep2');");
+  await f.run('nextSources.result');
+  supplied = [{ name: 'VN', url: 'next.m3u8' }];
+  assert.equal((await f.run("episodeSources(state.current, 'ep2')")).streams[0].url, 'next.m3u8');
+  assert.equal(requests, 2);
+  f.run("prefetchEpisodeSources(state.current, 'ep3');");
+  await f.run('nextSources.result');
+  assert.equal((await f.run("episodeSources(state.current, 'ep3')")).streams[0].url, 'next.m3u8');
+  assert.equal(requests, 3);
+});
+
+test('pressing the pending episode repeatedly keeps one lookup and a later selection wins', async () => {
+  const f = fixture();
+  const requests = [];
+  f.context.fetch = (url, options) => new Promise(resolve => requests.push({ url, signal: options.signal, resolve }));
+  f.run(`state.view='player'; state.current={id:'series',type:'series'}; state.episodeId='ep1';
+    state.activeSource={name:'Nguồn · Vietsub'}; played=[]; startPlayerSource=(id)=>played.push(id);`);
+  const first = f.run("switchPlayerEpisode('ep2')");
+  await f.run("switchPlayerEpisode('ep2')");
+  assert.equal(requests.length, 1);
+  const latest = f.run("switchPlayerEpisode('ep3')");
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].signal.aborted, true);
+  const source = { name: 'Nguồn · Vietsub', url: 'clip.m3u8' };
+  requests[1].resolve({ ok: true, json: async () => ({ streams: [source] }) });
+  await latest;
+  requests[0].resolve({ ok: true, json: async () => ({ streams: [source] }) });
+  await first;
+  assert.deepEqual(Array.from(f.run('played')), ['ep3']);
 });

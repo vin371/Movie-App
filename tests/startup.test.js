@@ -1,12 +1,11 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-test('startup progress is capped until real readiness', () => {
-  const { progress } = require('../src/startup');
-  assert.equal(progress(0), 0);
-  assert.equal(progress(30000), 45);
-  assert.equal(progress(120000), 90);
-  assert.equal(progress(0, true), 100);
+test('startup announces status and uses an indeterminate indicator without percentages', () => {
+  const splash = fs.readFileSync('src/startup-fragment.html', 'utf8');
+  assert.match(splash, /role="status"/);
+  assert.match(splash, /prefers-reduced-motion/);
+  assert.doesNotMatch(splash, /startup-percent|<progress/);
 });
 test('readiness rejects Render HTML and proxy data even with a 200 response', async () => {
   const { readyResponse } = require('../src/startup');
@@ -34,14 +33,15 @@ test('native startup waits for app readiness instead of trusting onPageFinished'
   const java = fs.readFileSync('android/app/src/main/java/com/vietstream/mobile/MainActivity.java','utf8');
   assert.match(java, /dataset\.cpmvStartup/);
   assert.match(java, /90000/);
-  assert.match(java, /startupProgress\.setProgress\(Math\.min\(90,/);
+  assert.match(java, /startupProgress\.setIndeterminate\(true\)/);
+  assert.doesNotMatch(java, /startupPercent/);
   assert.match(java, /startupRetry\.setOnClickListener/);
   assert.match(java, /openTrailer\(String videoId\)[\s\S]+videoId\.matches\("\[A-Za-z0-9_-\]\{11\}"\)/);
 });
 test('independent launcher navigates on backend readiness but does not claim content is 100% loaded', async () => {
   const vm = require('node:vm');
-  const bar = {value:0}, status = {}, percent = {}, retry = {};
-  const splash = {dataset:{launcher:'true'},querySelector:selector=>({'progress':bar,'.startup-percent':percent,'.startup-message':status,'button':retry}[selector])};
+  const indicator = {}, status = {}, retry = {};
+  const splash = {dataset:{launcher:'true'},querySelector:selector=>({'.startup-track':indicator,'.startup-message':status,'button':retry}[selector])};
   let destination;
   const scope = {
     document:{getElementById:()=>splash,documentElement:{dataset:{}}},window:{},
@@ -51,5 +51,5 @@ test('independent launcher navigates on backend readiness but does not claim con
   vm.runInNewContext(fs.readFileSync('src/startup.js','utf8'),scope);
   await scope.window.CPMVStartup.wait;
   assert.equal(destination,'https://movie-app-vietstream.onrender.com/web?q=Conan');
-  assert.ok(bar.value < 100);
+  assert.equal(status.textContent, 'Đang mở CPMV Play…');
 });

@@ -1,6 +1,9 @@
 'use strict';
 const { getJson } = require('./utils');
 const TTL = 6 * 3600 * 1000;
+const PLAYING_TTL = 20 * 60 * 1000;
+const PLAYING_MAX_STALE = 24 * 3600 * 1000;
+const PLAYING_MAX_PAGES = 10;
 const image = path => typeof path === 'string' && /^\/[A-Za-z0-9_.-]+$/.test(path) ? 'https://image.tmdb.org/t/p/w500' + path : undefined;
 const vietnamDate = () => new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Ho_Chi_Minh'}).format(new Date());
 function selectTrailer(videos, originalLanguage) {
@@ -12,17 +15,28 @@ function toMovie(m) {
     poster:image(m.poster_path), background:image(m.backdrop_path), description:m.overview, year:m.release_date?.slice(0,4), released:m.release_date,
     popularity:Number(m.popularity) || 0, releaseInfo:m.release_date?.split('-').reverse().join('/')};
 }
+const MAX_CINEMA_WEEKS = 52;
+function weekRange(date, offset) {
+  const today = new Date(date + 'T00:00:00Z');
+  const monday = new Date(today);
+  monday.setUTCDate(today.getUTCDate() - (today.getUTCDay() + 6) % 7 - offset * 7);
+  const end = new Date(monday);
+  end.setUTCDate(monday.getUTCDate() + 6);
+  const iso = day => day.toISOString().slice(0, 10);
+  return { start: iso(monday), end: iso(end > today ? today : end) };
+}
+
 function createCinema({token=process.env.TMDB_ACCESS_TOKEN, today=vietnamDate, request=getJson}={}) {
   const cache = new Map();
   const pending = new Map();
-  async function load(key, fn) {
+  async function load(key, fn, ttl = TTL) {
     const hit = cache.get(key);
     if (hit && hit.expires > Date.now()) return hit.value;
     if (pending.has(key)) return pending.get(key);
     const promise = Promise.resolve().then(fn).then(value=>{
       if(value !== null) {
         if(cache.size >= 200) cache.delete(cache.keys().next().value);
-        cache.set(key,{value,expires:Date.now()+TTL});
+        cache.set(key,{value,expires:Date.now()+ttl});
       }
       return value;
     }).catch(()=>null).finally(()=>pending.delete(key));
@@ -35,15 +49,44 @@ function createCinema({token=process.env.TMDB_ACCESS_TOKEN, today=vietnamDate, r
   async function list() {
     if (!token) return [];
     const date=today();
-    const movies=await load('list:'+date,async()=>{
-      const first=await query('/movie/now_playing',{language:'vi-VN',region:'VN',page:'1'});
-      if(!Array.isArray(first?.results)) return null;
-      // Limit to first two pages to keep the app responsive.
-      const next=first.total_pages>1 ? await query('/movie/now_playing',{language:'vi-VN',region:'VN',page:'2'}) : null;
-      const items=[...first.results,...(Array.isArray(next?.results)?next.results:[])];
-      return [...new Map(items.filter(m=>Number.isSafeInteger(m?.id)&&m.id>0&&!m.adult&&(m.title||m.original_title)&&/^\d{4}-\d{2}-\d{2}$/.test(m.release_date)&&m.release_date<=date).map(m=>[m.id,toMovie(m)])).values()];
+    const key = 'list:VN';
+    const movies = await load(key, async () => {
+      const playing = page => query('/movie/now_playing', { language: 'vi-VN', region: 'VN', page: String(page) });
+      const first = await playing(1);
+      if (!Array.isArray(first?.results)) return null;
+      const totalPages = Math.max(1, Math.min(PLAYING_MAX_PAGES, Number(first.total_pages) || 1));
+      const rest = await Promise.all(Array.from({ length: totalPages - 1 }, (_, index) => playing(index + 2)));
+      if (rest.some(page => !Array.isArray(page?.results))) return null;
+      const items = [first, ...rest].flatMap(page => page.results).filter(movie => Number.isSafeInteger(movie?.id)
+        && movie.id > 0 && !movie.adult && (movie.title || movie.original_title)
+        && /^\d{4}-\d{2}-\d{2}$/.test(movie.release_date) && movie.release_date <= date);
+      return [...new Map(items.map(movie => [movie.id, toMovie(movie)])).values()]
+        .sort((a, b) => b.released.localeCompare(a.released) || b.popularity - a.popularity);
+    }, PLAYING_TTL);
+    if (movies) return movies;
+    const lastGood = cache.get(key);
+    return lastGood && Date.now() - lastGood.expires < PLAYING_MAX_STALE ? lastGood.value : [];
+  }
+  async function week(offset, page) {
+    if (!token) return null;
+    const { start, end } = weekRange(today(), offset);
+    return load(`week:${start}:${end}:${page}`, async () => {
+      const data = await query('/discover/movie', {
+        language: 'vi-VN', region: 'VN', include_adult: 'false',
+        with_release_type: '3|2', sort_by: 'release_date.desc',
+        'release_date.gte': start, 'release_date.lte': end, page: String(page)
+      });
+      if (!Array.isArray(data?.results)) return null;
+      const movies = data.results.filter(movie => Number.isSafeInteger(movie?.id) && movie.id > 0
+        && !movie.adult && (movie.title || movie.original_title)
+        && /^\d{4}-\d{2}-\d{2}$/.test(movie.release_date) && movie.release_date >= start && movie.release_date <= end);
+      const items = [...new Map(movies.map(movie => [movie.id, toMovie(movie)])).values()]
+        .sort((a, b) => b.released.localeCompare(a.released) || b.popularity - a.popularity);
+      const next = page < Math.min(500, Number(data.total_pages) || 1)
+        ? { week: offset, page: page + 1 }
+        : offset + 1 < MAX_CINEMA_WEEKS ? { week: offset + 1, page: 1 } : null;
+      return { items, start, end, next };
     });
-    return movies || [];
   }
   async function detail(id) {
     if (!token || !/^\d{1,10}$/.test(String(id))) return null;
@@ -63,7 +106,7 @@ function createCinema({token=process.env.TMDB_ACCESS_TOKEN, today=vietnamDate, r
         imdbId:m.external_ids?.imdb_id||m.imdb_id, trailerId:selectTrailer(videos,m.original_language), trailerUnavailable};
     });
   }
-  return {list,detail};
+  return {list,week,detail};
 }
 async function matchOnline(movie, providers) {
   if (!/^tt\d+$/.test(movie?.imdbId || '')) return null;
@@ -79,4 +122,4 @@ async function matchOnline(movie, providers) {
   }));
   return hits.find(r=>r.status==='fulfilled'&&r.value)?.value||null;
 }
-module.exports={createCinema,selectTrailer,matchOnline};
+module.exports={createCinema,selectTrailer,matchOnline,MAX_CINEMA_WEEKS};

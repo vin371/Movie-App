@@ -1,24 +1,55 @@
 <style>
-html,body{background:#101014;margin:0}
-#cpmv-startup{position:fixed;inset:0;z-index:2147483647;background:#101014;color:#f5f2fa;display:grid;place-items:center;font:16px system-ui,sans-serif;text-align:center}
-#cpmv-startup[hidden],#cpmv-startup button[hidden]{display:none!important}
-.startup-inner{width:min(80vw,320px);display:grid;gap:14px;justify-items:center}
-.startup-logo{width:64px;height:64px;background:linear-gradient(135deg,#4e276c,#1c1029);border-radius:18px;display:grid;place-items:center}
-.startup-title{font-size:28px;font-weight:750;letter-spacing:-1px}.startup-title span{color:#d8bdff}
-.startup-message{margin:8px 0 0;color:#e0d7eb}
-#cpmv-startup progress{width:100%;height:8px;appearance:none;border:0;background:#38323e;border-radius:10px;overflow:hidden;accent-color:#d8bdff}
-#cpmv-startup progress::-webkit-progress-bar{background:#38323e}#cpmv-startup progress::-webkit-progress-value{background:#d8bdff;transition:width .25s linear}
-.startup-percent{font-size:13px;color:#c6b7d4}
-#cpmv-startup button{border:0;border-radius:10px;padding:12px 24px;background:#d8bdff;color:#1c1029;font-weight:700}
-@media(prefers-reduced-motion:reduce){#cpmv-startup progress::-webkit-progress-value{transition:none}}
+html, body { background: #101014; margin: 0; }
+#cpmv-startup {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+  background: #101014;
+  color: #f4f2f7;
+  font: 16px 'Be Vietnam Pro', system-ui, sans-serif;
+  text-align: center;
+}
+#cpmv-startup[hidden], #cpmv-startup [hidden] { display: none !important; }
+.startup-inner { width: min(100%, 320px); display: grid; justify-items: center; }
+.startup-logo {
+  width: clamp(64px, 18vw, 80px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border: 1px solid #34313e;
+  border-radius: 24px;
+  background: #1a1920;
+  color: #b9a3f5;
+}
+.startup-logo svg { width: 82%; height: auto; }
+.startup-title { margin: 20px 0 0; font-size: clamp(32px, 7vw, 48px); font-weight: 700; line-height: 1.08; letter-spacing: -.035em; }
+.startup-title span { color: #b9a3f5; }
+.startup-message { margin: 16px 0 0; color: #ada8b8; font-size: 14px; line-height: 1.5; }
+.startup-track { width: 96px; height: 4px; margin-top: 24px; overflow: hidden; border-radius: 8px; background: #34313e; }
+.startup-track::after {
+  content: '';
+  display: block;
+  width: 36px;
+  height: 100%;
+  border-radius: inherit;
+  background: #b9a3f5;
+  animation: cpmv-loading 1.55s ease-in-out infinite alternate;
+}
+@keyframes cpmv-loading { from { transform: translateX(0); } to { transform: translateX(60px); } }
+@media (prefers-reduced-motion: reduce) { .startup-track::after { animation: none; margin-inline: auto; } }
+#cpmv-startup button { min-height: 44px; margin-top: 20px; padding: 8px 20px; border: 0; border-radius: 8px; background: #b9a3f5; color: #181222; font: inherit; font-weight: 700; cursor: pointer; }
+#cpmv-startup button:focus-visible { outline: 2px solid #f4f2f7; outline-offset: 4px; }
 </style>
 <main id="cpmv-startup" aria-label="CPMV Play khởi động">
   <div class="startup-inner">
-    <div class="startup-logo" aria-hidden="true"><svg viewBox="0 0 64 64" width="64" height="64"><path d="M43 20C33 11 17 18 17 32C17 46 33 53 43 44" stroke="#d8bdff" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M33 23L48 32L33 41Z" fill="#fcf5ff"/></svg></div>
+    <div class="startup-logo" aria-hidden="true"><svg viewBox="0 0 64 64" width="64" height="64"><path d="M43 20C33 11 17 18 17 32C17 46 33 53 43 44" stroke="currentColor" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M33 23L48 32L33 41Z" fill="#f4f2f7"/></svg></div>
     <div class="startup-title">CPMV <span>Play</span></div>
     <p class="startup-message" role="status">Đang kết nối máy chủ…</p>
-    <progress aria-label="Tiến trình ước tính" max="100" value="0"></progress>
-    <span class="startup-percent">0%</span>
+    <div class="startup-track" aria-hidden="true"></div>
     <button type="button" hidden>Thử lại</button>
   </div>
 </main>

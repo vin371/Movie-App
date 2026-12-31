@@ -36,8 +36,49 @@ const issueText = {
   source: 'Nguồn phim này không phát được. Hãy thử lại hoặc đổi nguồn.'
 };
 const issueFor = error => playbackIssue(error, navigator.onLine);
-const getStreams = (movie, id, alternates = false) =>
-  api(`/stream/${movie.type || 'movie'}/${encodeURIComponent(id)}.json?web=1${alternates ? '&alternates=1' : ''}`);
+const getStreams = (movie, id, alternates = false, signal) =>
+  api(`/stream/${movie.type || 'movie'}/${encodeURIComponent(id)}.json?web=1${alternates ? '&alternates=1' : ''}`, signal ? { signal } : undefined);
+
+const NEXT_SOURCE_TTL = 60_000;
+let nextSources;
+let manualEpisodeRequest;
+
+function prefetchEpisodeSources(movie, id) {
+  if (nextSources?.movie === movie && nextSources.id === id && nextSources.expires > Date.now()) return;
+  nextSources?.controller.abort();
+  const controller = new AbortController();
+  const entry = { movie, id, controller, expires: Date.now() + NEXT_SOURCE_TTL };
+  nextSources = entry;
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  entry.result = getStreams(movie, id, false, controller.signal).then(result =>
+    result.streams?.some(source => source.url || source.externalUrl) ? result : null
+  ).catch(() => null).finally(() => clearTimeout(timeout));
+}
+
+async function episodeSources(movie, id, signal) {
+  const cached = nextSources;
+  if (cached?.movie === movie && cached.id === id && cached.expires > Date.now()) {
+    const result = await cached.result;
+    signal?.throwIfAborted();
+    if (result) return result;
+    if (nextSources === cached) nextSources = undefined;
+  }
+  return getStreams(movie, id, false, signal);
+}
+
+function activeEpisodeSwitch() {
+  return manualEpisodeRequest?.movie === state.current && manualEpisodeRequest?.request === state.streamRequest
+    ? manualEpisodeRequest : undefined;
+}
+
+function updateEpisodePending(id) {
+  document.getElementById('player-episodes')?.querySelectorAll?.('[data-action="player-episode"]').forEach(button => {
+    const pending = button.dataset.id === id;
+    if (pending) button.setAttribute('aria-busy', 'true');
+    else button.removeAttribute('aria-busy');
+    button.querySelector('.episode-pending').hidden = !pending;
+  });
+}
 
 // Quản lý state tập trung
 const state = {
@@ -180,7 +221,7 @@ function renderEpisodes(page, player = false, requestedSeason, jumpId) {
     renderEpisodes(Math.floor(index / 25), player, season, videos[index].id);
   };
   show(target, UI.EpisodePicker, {
-    videos, last, pages, page: currentPage, onJump, jumpId, player,
+    videos, last, pages, page: currentPage, onJump, jumpId, player, pendingId: player ? activeEpisodeSwitch()?.id : undefined,
     onRange: event => renderEpisodes(Number(event.target.value), player, season), seasons, season, progress: progress?.episodes,
     artwork: state.current.background || state.current.poster,
     audioModes: state.audioModes, selectedAudio: state.selectedAudio, audioError: state.audioError, onAudio: selectAudio,
@@ -298,6 +339,8 @@ function setView(view, push = true) {
     state.searchRequest?.abort();
   }
   if (state.view === 'player') {
+    manualEpisodeRequest?.controller.abort();
+    manualEpisodeRequest = undefined;
     state.saveProgress?.();
     state.stopSource?.();
     state.stopSource = null;
@@ -427,7 +470,9 @@ async function home(push = true) {
     cinema: ['movie', 'kkphim-chieu-rap']
   };
   // Start cinema in parallel, but do not delay the existing home if TMDB is slow.
-  const nowPlaying = loadCinema().then(cinemaFeed).catch(() => cinemaFeed([]));
+  const nowPlaying = loadCinemaWeek({ week: 0, page: 1 }).then(result => result.items.length
+    ? { ...cinemaFeed(result.items), weekly: true }
+    : loadCinema().then(cinemaFeed)).catch(() => loadCinema().then(cinemaFeed).catch(() => cinemaFeed([])));
   const results = await Promise.all(Object.entries(configs).map(async ([key, [type, id]]) =>
     [key, catalogFeed(type, id, await catalog(type, id).catch(() => []))]));
   if (request !== state.viewRequest) return;
@@ -443,7 +488,8 @@ async function home(push = true) {
     feeds.nowPlaying = current;
   }
   renderPage(UI.Home, {
-    movie: state.items.find(item => item.background) || state.items[0],
+    featured: [...new Map(state.items.filter(item => item.background).map(item => [item.id, item])).values()].slice(0, 5),
+    movie: state.items.find(item => item.background) || state.items[0] || feeds.nowPlaying?.page.items[0],
     feeds, nowPlaying, entries: continueEntries().slice(0, 8), removeProgress
   });
 }
@@ -468,6 +514,9 @@ async function loadCinema() {
   const result = await api('/api/cinema');
   return Array.isArray(result.items) ? result.items : [];
 }
+function loadCinemaWeek({ week, page }, signal) {
+  return api('/api/cinema/weeks?' + new URLSearchParams({ week, page }), { signal });
+}
 async function cinema(push = true) {
   const request = setView('cinema', push);
   status('Đang tải phim chiếu rạp…');
@@ -476,10 +525,10 @@ async function cinema(push = true) {
     const items = current.length ? current : await catalog('movie', 'kkphim-chieu-rap');
     if (request !== state.viewRequest) return;
     state.items = items;
-    renderPage(UI.CinemaCatalog, { source: current.length ? cinemaFeed(items) : catalogFeed('movie', 'kkphim-chieu-rap', items) });
+    renderPage(UI.CinemaCatalog, { source: current.length ? cinemaFeed(items) : catalogFeed('movie', 'kkphim-chieu-rap', items), loadWeek: loadCinemaWeek });
   } catch {
     if (request !== state.viewRequest) return;
-    renderPage(UI.CinemaCatalog, { source: cinemaFeed([]) });
+    renderPage(UI.CinemaCatalog, { source: cinemaFeed([]), loadWeek: loadCinemaWeek });
   }
 }
 const followed = () => readStored('vietstream-following', []);
@@ -877,6 +926,8 @@ function refreshPlayerEpisodes() {
 function startPlayerSource(id, sources, source) {
   const wrap = document.getElementById('player-wrap');
   const status = document.getElementById('player-status');
+  manualEpisodeRequest?.controller.abort();
+  manualEpisodeRequest = undefined;
   const oldVideo = wrap.querySelector('video');
   const oldFrame = wrap.querySelector('iframe');
   state.saveProgress?.();
@@ -943,17 +994,23 @@ function showPlayerSources(id, sources, message) {
 }
 
 async function switchPlayerEpisode(id) {
-  if (!id || id === state.episodeId) return;
+  if (!id || id === state.episodeId || activeEpisodeSwitch()?.id === id) return;
+  manualEpisodeRequest?.controller.abort();
   const movie = state.current;
+  const controller = new AbortController();
   const request = state.streamRequest = (state.streamRequest || 0) + 1;
   const status = document.getElementById('player-status');
   const current = () => state.view === 'player' && state.current === movie && request === state.streamRequest;
+  const pending = { movie, id, request, controller };
+  manualEpisodeRequest = pending;
+  updateEpisodePending(id);
   status.hidden = false;
-  status.textContent = 'Đang tìm nguồn phát cho tập đã chọn.';
+  status.textContent = 'Đang mở tập đã chọn…';
   state.retryEpisode = null;
   document.getElementById('player-retry').hidden = true;
+  const timeout = setTimeout(() => controller.abort(), 12000);
   try {
-    const result = await getStreams(movie, id);
+    const result = await episodeSources(movie, id, controller.signal);
     if (!current()) return;
     const sources = (result.streams || []).filter(source => source.url || source.externalUrl);
     const preference = state.activeSource
@@ -961,20 +1018,29 @@ async function switchPlayerEpisode(id) {
       : state.audioPreference;
     const source = preferredStream(sources, preference);
     if (source) {
+      manualEpisodeRequest = undefined;
       startPlayerSource(id, sources, source);
       return;
     }
-    status.hidden = true;
     if (!sources.length) {
       state.retryEpisode = id;
+      status.textContent = 'Tập này chưa có nguồn phát.';
       document.getElementById('player-retry').hidden = false;
+      return;
     }
-    showPlayerSources(id, sources, sources.length ? 'Tập này cần chọn phiên bản khác.' : 'Tập này chưa có nguồn phát.');
+    status.hidden = true;
+    showPlayerSources(id, sources, 'Tập này cần chọn phiên bản khác.');
   } catch (error) {
     if (!current()) return;
     state.retryEpisode = id;
-    status.textContent = issueText[issueFor(error)];
+    status.textContent = controller.signal.aborted ? 'Nguồn tập này phản hồi chậm. Hãy thử lại.' : issueText[issueFor(error)];
     document.getElementById('player-retry').hidden = false;
+  } finally {
+    clearTimeout(timeout);
+    if (manualEpisodeRequest === pending) {
+      manualEpisodeRequest = undefined;
+      updateEpisodePending();
+    }
   }
 }
 
@@ -1013,6 +1079,7 @@ function loadVideoSource(video, preferred, statusEl) {
     return [...attempts, source];
   }
   const sources = [preferred, ...state.streams].flatMap(attemptsFor);
+  const movieIsSeries = state.current?.type === 'series';
   const episodeId = state.episodeId || state.current?.id;
   const episodeProgress = () => watchedEpisode()?.episodes?.[episodeId];
   const sourceLabel = document.getElementById('player-source');
@@ -1029,6 +1096,7 @@ function loadVideoSource(video, preferred, statusEl) {
   const isCurrentPlayer = () => !stopped && video.isConnected && state.view === 'player';
 
   function notice(message) {
+    if (activeEpisodeSwitch()) return;
     statusEl.textContent = message;
     statusEl.hidden = !message;
   }
@@ -1129,7 +1197,9 @@ function loadVideoSource(video, preferred, statusEl) {
     }
 
     function watchForTimeout() {
-      timeout ||= setTimeout(fail, source.viaCdn ? 5500 : 18000);
+      const hasFallback = index + 1 < sources.length;
+      const maxWait = source.viaCdn ? 5500 : movieIsSeries && hasFallback && !recorded ? 8000 : 18000;
+      timeout ||= setTimeout(fail, maxWait);
     }
 
     function clearWatchdog() {
@@ -1170,6 +1240,10 @@ function loadVideoSource(video, preferred, statusEl) {
       if (!video.paused) watchForTimeout();
     }
 
+    function paused() {
+      if (recorded) clearWatchdog();
+    }
+
     stopAttempt = () => {
       if (!active) return;
       active = false;
@@ -1179,7 +1253,7 @@ function loadVideoSource(video, preferred, statusEl) {
       video.removeEventListener('playing', started);
       video.removeEventListener('error', mediaError);
       video.removeEventListener('waiting', waiting);
-      video.removeEventListener('pause', clearWatchdog);
+      video.removeEventListener('pause', paused);
       video.removeEventListener('loadedmetadata', restoreProgress);
       video.removeEventListener('timeupdate', tick);
       video.removeEventListener('seeked', flush);
@@ -1196,7 +1270,7 @@ function loadVideoSource(video, preferred, statusEl) {
     video.addEventListener('playing', started);
     video.addEventListener('error', mediaError);
     video.addEventListener('waiting', waiting);
-    video.addEventListener('pause', clearWatchdog);
+    video.addEventListener('pause', paused);
     video.addEventListener('loadedmetadata', restoreProgress, { once: true });
     video.addEventListener('timeupdate', tick);
     video.addEventListener('seeked', flush);
@@ -1247,7 +1321,7 @@ async function advanceNextEpisode(next, video, wrap, panel, retry) {
   panel.hidden = false;
   countdown.textContent = 'Đang tải tập tiếp theo…';
   try {
-    const result = await getStreams(movie, next.id);
+    const result = await episodeSources(movie, next.id);
     if (state.view !== 'player' || state.current !== movie || state.episodeId !== previous || !video.isConnected || state.streamRequest !== request) return;
     const list = (result.streams || []).filter(source => source.url && !source.externalUrl);
     const preference = state.audioPreference || readStored(`vietstream-audio:${movie.id}`, null);
@@ -1270,9 +1344,9 @@ async function advanceNextEpisode(next, video, wrap, panel, retry) {
     const statusEl = document.getElementById('player-status');
     statusEl.hidden = true;
     loadVideoSource(video, source, statusEl);
-  } catch (e) {
+  } catch {
     if (state.view !== 'player' || state.streamRequest !== request || !video.isConnected) return;
-    countdown.textContent = `Không chuyển được tập: ${e.message}`;
+    countdown.textContent = 'Chưa phát được tập tiếp theo. Hãy thử lại hoặc chọn tập.';
     retry();
   }
 }
@@ -1283,6 +1357,9 @@ function setupNextEpisode(video, wrap) {
   const index = videos.findIndex(v => v.id === state.episodeId);
   const next = index >= 0 ? videos[index + 1] : null;
   if (!next) return;
+  const movie = state.current;
+  const prefetch = () => prefetchEpisodeSources(movie, next.id);
+  let nearEnd = false;
   let cancelled = false;
   let advancing = false;
   const panel = document.createElement('aside');
@@ -1292,7 +1369,8 @@ function setupNextEpisode(video, wrap) {
   wrap.append(panel);
   show(panel, UI.NextEpisode, { title: next.title || 'Tập ' + (index + 2) });
   const advance = () => {
-    if (advancing || !video.isConnected || state.view !== 'player') return;
+    const switchingManually = Boolean(activeEpisodeSwitch());
+    if (advancing || switchingManually || !video.isConnected || state.view !== 'player') return;
     advancing = true;
     advanceNextEpisode(next, video, wrap, panel, () => { advancing = false; });
   };
@@ -1301,15 +1379,26 @@ function setupNextEpisode(video, wrap) {
   const update = () => {
     if (!Number.isFinite(video.duration) || video.duration <= 0) return;
     const remaining = video.duration - video.currentTime;
+    if (!nearEnd && remaining > 0 && remaining <= 35) {
+      nearEnd = true;
+      prefetch();
+    }
+    if (advancing) return;
     panel.hidden = cancelled || remaining > 10 || remaining < 0;
     if (!panel.hidden) panel.querySelector('.next-countdown').textContent = `Tự chuyển sau ${Math.max(0, Math.ceil(remaining))} giây${video.paused ? ' · Đang tạm dừng' : ''}`;
   };
   const ended = () => { if (!cancelled) advance(); };
+  video.addEventListener('playing', prefetch, { once: true });
   video.addEventListener('timeupdate', update);
   video.addEventListener('pause', update);
   video.addEventListener('play', update);
   video.addEventListener('ended', ended);
   state.playbackCleanup = () => {
+    if (nextSources?.movie === movie && nextSources.id === next.id) {
+      nextSources.controller.abort();
+      nextSources = undefined;
+    }
+    video.removeEventListener('playing', prefetch);
     video.removeEventListener('timeupdate', update);
     video.removeEventListener('pause', update);
     video.removeEventListener('play', update);

@@ -1,9 +1,6 @@
 (function () {
   'use strict';
   const ORIGIN = 'https://movie-app-vietstream.onrender.com';
-  function progress(elapsed, ready = false) {
-    return ready ? 100 : Math.min(90, Math.max(0, Math.floor(elapsed * 90 / 60000)));
-  }
   async function readyResponse(response) {
     if (!response.ok) return false;
     try {
@@ -13,23 +10,21 @@
   }
   function launcherTarget(suffix) { return ORIGIN + '/web' + suffix; }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { progress, readyResponse, launcherTarget };
+    module.exports = { readyResponse, launcherTarget };
     return;
   }
   const splash = document.getElementById('cpmv-startup');
   if (!splash) return;
   const launcher = splash.dataset.launcher === 'true';
-  const bar = splash.querySelector('progress');
-  const percent = splash.querySelector('.startup-percent');
+  const indicator = splash.querySelector('.startup-track');
   const status = splash.querySelector('.startup-message');
   const retry = splash.querySelector('button');
-  const started = Date.now();
   let finished = false, failed = false, available = false;
-  const showProgress = value => { bar.value = value; percent.textContent = value + '%'; };
   function fail() {
     if (finished || failed) return;
     failed = true;
-    clearInterval(ticker);
+    clearTimeout(deadline);
+    indicator.hidden = true;
     document.documentElement.dataset.cpmvStartup = 'failed';
     status.textContent = navigator.onLine === false
       ? 'Bạn đang mất kết nối mạng.' : 'Máy chủ phản hồi chậm. Hãy thử lại.';
@@ -38,14 +33,13 @@
   function complete() {
     if (finished || failed) return;
     finished = true;
-    clearInterval(ticker);
+    clearTimeout(deadline);
     if (launcher) {
       // Only the destination can announce that its actual content has rendered.
       document.documentElement.dataset.cpmvStartup = 'redirecting';
       status.textContent = 'Đang mở CPMV Play…';
       location.replace(launcherTarget(location.search + location.hash));
     } else {
-      showProgress(progress(0, true));
       document.documentElement.dataset.cpmvStartup = 'ready';
       splash.hidden = true;
       document.getElementById('cpmv-shell')?.removeAttribute('inert');
@@ -53,10 +47,7 @@
   }
   document.documentElement.dataset.cpmvStartup = 'loading';
   retry.onclick = () => location.reload();
-  const ticker = setInterval(() => {
-    if (Date.now() - started >= 90000) fail();
-    else showProgress(progress(Date.now() - started));
-  }, 250);
+  const deadline = setTimeout(fail, 90000);
   const wait = (async () => {
     while (!finished && !failed) {
       if (navigator.onLine === false) { fail(); break; }
@@ -88,7 +79,7 @@
       observer.disconnect();
       if (app.querySelector('.page-title')?.textContent === 'Không tải được nội dung') {
         failed = true;
-        clearInterval(ticker);
+        clearTimeout(deadline);
         document.documentElement.dataset.cpmvStartup = 'failed';
         splash.hidden = true;
         document.getElementById('cpmv-shell')?.removeAttribute('inert');

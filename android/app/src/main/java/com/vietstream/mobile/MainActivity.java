@@ -64,7 +64,6 @@ public class MainActivity extends Activity {
   private FrameLayout startup;
   private ProgressBar startupProgress;
   private TextView startupMessage;
-  private TextView startupPercent;
   private Button startupRetry;
   private long startupStarted;
   private long startupLastLoad;
@@ -289,26 +288,25 @@ public class MainActivity extends Activity {
     startup.addView(column, centered);
     ImageView logo = new ImageView(this);
     logo.setImageResource(R.drawable.ic_launcher);
-    column.addView(logo, new LinearLayout.LayoutParams(dp(64), dp(64)));
+    column.addView(logo, new LinearLayout.LayoutParams(dp(76), dp(76)));
     TextView title = new TextView(this);
     title.setText("CPMV Play");
     title.setTextSize(28);
-    title.setTextColor(Color.parseColor("#D8BDFF"));
+    title.setTextColor(Color.parseColor("#F4F2F7"));
+    title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+    title.setPadding(0, dp(16), 0, 0);
     title.setGravity(Gravity.CENTER);
     column.addView(title);
     startupMessage = new TextView(this);
-    startupMessage.setTextColor(Color.WHITE);
+    startupMessage.setTextColor(Color.parseColor("#ADA8B8"));
     startupMessage.setGravity(Gravity.CENTER);
-    startupMessage.setPadding(0, dp(20), 0, dp(8));
+    startupMessage.setPadding(0, dp(16), 0, dp(16));
     column.addView(startupMessage);
     startupProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-    startupProgress.setMax(100);
-    startupProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#D8BDFF")));
-    column.addView(startupProgress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(12)));
-    startupPercent = new TextView(this);
-    startupPercent.setTextColor(Color.parseColor("#D8BDFF"));
-    startupPercent.setGravity(Gravity.CENTER);
-    column.addView(startupPercent);
+    startupProgress.setIndeterminate(true);
+    startupProgress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#B9A3F5")));
+    startupProgress.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    column.addView(startupProgress, new LinearLayout.LayoutParams(dp(96), dp(8)));
     startupRetry = new Button(this);
     startupRetry.setText("Thử lại");
     startupRetry.setOnClickListener(v -> {
@@ -336,8 +334,7 @@ public class MainActivity extends Activity {
     startupPageFinished = false;
     startupRetry.setVisibility(View.GONE);
     startupMessage.setText("Đang kết nối máy chủ…");
-    startupProgress.setProgress(0);
-    startupPercent.setText("0%");
+    startupProgress.setVisibility(View.VISIBLE);
     startupTick = new Runnable() {
       @Override public void run() {
         if (startup == null || isFinishing() || isDestroyed() || startupTimedOut) return;
@@ -345,18 +342,16 @@ public class MainActivity extends Activity {
         if (isOffline() || elapsed >= 90000) {
           startupTimedOut = true;
           startupMessage.setText(isOffline() ? "Bạn đang mất kết nối mạng." : "Máy chủ phản hồi chậm. Hãy thử lại.");
+          startupProgress.setVisibility(View.GONE);
           startupRetry.setVisibility(View.VISIBLE);
           web.stopLoading();
           return;
         }
-        startupProgress.setProgress(Math.min(90, (int)(elapsed * 90 / 60000)));
-        startupPercent.setText(startupProgress.getProgress() + "%");
         if (startupPageFinished) {
           final int version = navigationVersion;
           web.evaluateJavascript("(function(){var state=document.documentElement.dataset.cpmvStartup;if(state)return state;var app=document.getElementById('app-content');if(!document.getElementById('cpmv-shell'))return 'missing';if(!app||!app.firstElementChild||app.firstElementChild.classList.contains('loading'))return 'shell';var title=app.querySelector('.page-title');return title&&title.textContent==='Không tải được nội dung'?'failed':'ready';})()", result -> {
             if (startup == null || startupTimedOut || version != navigationVersion) return;
             if ("\"ready\"".equals(result) || "\"failed\"".equals(result)) {
-              if ("\"ready\"".equals(result)) startupProgress.setProgress(100);
               root.removeView(startup);
               startup = null;
             } else if ((result == null || "null".equals(result) || "\"missing\"".equals(result)) && SystemClock.elapsedRealtime() - startupLastLoad >= 6000) {
