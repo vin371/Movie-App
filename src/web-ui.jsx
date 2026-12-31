@@ -51,7 +51,6 @@ function Poster({ src, className = 'poster', lazy = false }) {
     : <div className={className} />;
 }
 
-const ratingFormat = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const currentCinemaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
 const ribbonTransformers = [legacyLogicalPropertiesTransformer];
 const ribbonPalette = {
@@ -60,14 +59,6 @@ const ribbonPalette = {
   complete: ['#20392f', '#d2f0e2'],
   default: ['#201f27', '#f4f2f7']
 };
-
-function MovieRating({ rating }) {
-  const score = Number.isFinite(rating) && rating > 0 && rating <= 10 ? ratingFormat.format(rating) : null;
-  return <span className="movie-rating" data-rated={Boolean(score)} role="img"
-    aria-label={score ? `Điểm ${score} trên 10` : 'Chưa có điểm'} title={score ? `${score}/10` : 'Chưa có điểm'}>
-    <Icon name="star" />{score || '—'}
-  </span>;
-}
 
 function movieRibbon(movie) {
   if (movie.hot) return { label: 'HOT', tone: 'hot' };
@@ -106,12 +97,9 @@ function MovieCard({ item, eager, selection, children, compactDate = false }) {
     </StyleProvider>
     <div className="card-body">
       <div className="card-title">{item.name}</div>
-      <div className="movie-card-meta">
-        <MovieRating rating={item.rating} />
-        {item.cinema && item.released
-          ? <time className="card-info" dateTime={item.released}>{item.released.split('-').reverse().slice(0, compactDate ? 2 : 3).join('/')}</time>
-          : info && <span className="card-info">{info}</span>}
-      </div>
+      {item.cinema && item.released
+        ? <time className="card-info" dateTime={item.released}>{item.released.split('-').reverse().slice(0, compactDate ? 2 : 3).join('/')}</time>
+        : info && <div className="card-info">{info}</div>}
     </div>
     </Pressable>
     {!selection && (children || (saved && <ItemActions label={item.name}><Button data-action="library-remove" data-id={item.id}>Bỏ lưu</Button></ItemActions>))}
@@ -316,10 +304,9 @@ function ResumeCard({ entry, selection, onOptions }) {
       aria-pressed={selection?.active ? selection.has(id) : undefined}
       data-type={entry.movie.type} data-id={id} data-episode={entry.id}>
       <Poster src={entry.movie.background || entry.movie.poster} lazy />
-      <span><strong>{entry.movie.name}</strong><span className="resume-card-meta"><MovieRating rating={entry.movie.rating} />
+      <span><strong>{entry.movie.name}</strong>
         <small>{entry.episodeTitle || (entry.movie.type === 'series' ? 'Tập gần nhất' : 'Phim lẻ')}
           {entry.duration > entry.position && entry.position > 0 ? ` · Còn ${Math.ceil((entry.duration - entry.position) / 60)} phút` : ''}</small>
-      </span>
         <Progress entry={entry} /></span>
     </Pressable>
     {selection?.active ? <span className="selection-marker" aria-hidden="true">{selection.has(id) && <Icon name="check" />}</span> : null}
@@ -439,7 +426,7 @@ function FeaturedHero({ movies }) {
     {(movie.background || movie.poster) && <img className="hero-image" src={movie.background || movie.poster} alt="" fetchpriority={index === 0 ? 'high' : 'auto'} />}
     <div className="hero-inner"><div className="hero-content">
       <h1>{movie.name}</h1>
-      <div className="meta-line"><MovieRating rating={movie.rating} /><span>{movie.type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</span><span>{movie.year || movie.releaseInfo}</span></div>
+      <div className="meta-line"><span>{movie.type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</span><span>{movie.year || movie.releaseInfo}</span></div>
       {movie.description && <p className="hero-copy">{movie.description}</p>}
       <div className="actions">
         <Button className="primary" data-action="detail" data-id={movie.id} data-type={movie.type || 'movie'}><Icon name="play" />Xem phim</Button>

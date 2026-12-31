@@ -1083,14 +1083,7 @@ button .icon { width: 18px; height: 18px; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.movie-card-meta, .resume-card-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.movie-card-meta { margin-top: 4px; min-height: 16px; }
-.movie-card-meta .card-info, .resume-card-meta small { min-width: 0; margin: 0; }
-.resume-card-meta { margin-top: 4px; }
-.movie-rating { display: inline-flex; flex: none; align-items: center; gap: 3px; color: #e8c482; font-size: .75rem; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.movie-rating .icon { width: 13px; height: 13px; fill: currentColor; }
-.movie-rating[data-rated="false"] { color: var(--muted); }
-.movie-rating[data-rated="false"] .icon { fill: none; }
+.movie-tile .card-info { display: block; margin-top: 4px; }
 .cinema-timeline-actions { display: flex; align-items: center; gap: 8px; }
 .cinema-timeline-arrows { display: none; }
 @media (min-width: 721px) and (hover: hover) and (pointer: fine) {

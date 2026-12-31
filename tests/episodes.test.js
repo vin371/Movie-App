@@ -69,7 +69,7 @@ test('home renders the first featured film together with the cinema rail', async
   assert.doesNotMatch(html, />Xem tiếp<\/h2>/);
 });
 
-test('movie cards use one status ribbon and a rating slot even when source votes are missing', () => {
+test('movie cards display Ant Design status ribbons without source ratings', () => {
   const { createElement } = require('react');
   const { KKphimProvider } = require('../src/providers/kkphim');
   const provider = new KKphimProvider({ prefix: 'kk_' });
@@ -86,8 +86,7 @@ test('movie cards use one status ribbon and a rating slot even when source votes
   assert.equal((html.match(/class="ant-ribbon-corner"/g) || []).length, 2);
   assert.match(html, /data-tone="complete"[^>]*>Trọn bộ/);
   assert.match(html, /data-tone="quality"[^>]*>4K/);
-  assert.match(html, /aria-label="Điểm 7,4 trên 10"/);
-  assert.match(html, /aria-label="Chưa có điểm"/);
+  assert.doesNotMatch(html, /movie-rating|Điểm 7,4 trên 10|Chưa có điểm/);
 });
 
 test('voice search requests Vietnamese speech and submits the transcript as a movie query', () => {
