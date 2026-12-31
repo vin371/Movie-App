@@ -2,6 +2,7 @@ const { createElement } = require('react');
 const UI = require('./web-ui.jsx');
 const { makeShareLink, readShareLink, playbackIssue } = require('./frontend-experience');
 const { render, unmountWithin } = require('./web-renderer');
+const { openCapture } = require('./voice-capture');
 const app = document.getElementById('app-content');
 const appMode = window.VietStreamAndroid ? 'android'
   : (window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone) ? 'pwa' : 'browser';
@@ -624,7 +625,7 @@ function visibleSearchInput() {
     ? headerSearchInput : document.getElementById('search-box');
 }
 
-function changeSearch(value, { immediate = false } = {}) {
+function changeSearch(value, { immediate = false, fromVoice = false } = {}) {
   const input = document.getElementById('search-box');
   if (!input) return;
   state.stopVoice?.();
@@ -633,6 +634,7 @@ function changeSearch(value, { immediate = false } = {}) {
   if (input.value !== value) input.value = value;
   if (headerSearchInput && headerSearchInput.value !== value) headerSearchInput.value = value;
   state.searchQuery = value;
+  state.voiceQuery = fromVoice ? value.trim() : '';
   writeStored('vietstream-search', value);
   clearTimeout(searchTimer);
   if (immediate) runSearch(value.trim());
@@ -665,10 +667,129 @@ function startVoiceSearch(button) {
     state.searchQuery = headerSearchInput.value;
     search();
   }
+  if (state.voiceCapture) return state.voiceCapture.submit?.();
   if (state.stopVoice) {
     state.stopVoice();
     return;
   }
+  if (canCaptureVoice()) return recordVoiceSearch(button);
+  startLegacyVoiceSearch(button);
+}
+
+function canCaptureVoice() {
+  return typeof AudioContext !== 'undefined' && typeof AudioWorkletNode !== 'undefined' &&
+    !!navigator.mediaDevices?.getUserMedia && (!window.VietStreamAndroid || window.VietStreamAndroid.supportsVoiceCapture?.());
+}
+
+async function recordVoiceSearch(button) {
+  const input = document.getElementById('search-box');
+  const panel = document.getElementById('voice-session');
+  const meter = document.getElementById('voice-level');
+  const elapsed = document.getElementById('voice-elapsed');
+  const cancel = document.getElementById('voice-cancel');
+  const notice = document.getElementById('voice-status');
+  const controls = [...new Set([button, ...document.querySelectorAll('[data-action="voice-search"]')])];
+  const request = new AbortController();
+  const session = {};
+  state.voiceCapture = session;
+  state.stopVoice = () => reset('');
+  notice.hidden = true;
+  panel.hidden = false;
+  meter.value = 0;
+  elapsed.textContent = '0:00';
+
+  function setPhase(phase, text, label) {
+    panel.dataset.phase = phase;
+    document.getElementById('voice-session-status').textContent = text;
+    for (const control of controls) {
+      control.dataset.voiceState = phase;
+      control.disabled = phase !== 'recording';
+      control.setAttribute('aria-pressed', String(phase === 'recording'));
+      control.setAttribute('aria-label', label);
+      show(control.querySelector('[data-voice-icon]'), UI.Icon, { name: phase === 'recording' ? 'stop' : 'mic' });
+    }
+  }
+
+  function reset(feedback) {
+    if (state.voiceCapture !== session) return;
+    request.abort();
+    cancel.onclick = null;
+    state.voiceCapture = null;
+    state.stopVoice = null;
+    panel.hidden = true;
+    notice.hidden = !feedback;
+    notice.textContent = feedback;
+    for (const control of controls) {
+      delete control.dataset.voiceState;
+      control.disabled = false;
+      control.setAttribute('aria-pressed', 'false');
+      control.setAttribute('aria-label', 'Tìm phim bằng giọng nói');
+      show(control.querySelector('[data-voice-icon]'), UI.Icon, { name: 'mic' });
+    }
+  }
+
+  cancel.onclick = () => {
+    reset('');
+    button.focus({ preventScroll: true });
+  };
+  setPhase('opening', 'Đang mở mic…', 'Đang mở mic');
+  try {
+    const config = await api('/api/voice/status', { signal: request.signal });
+    if (request.signal.aborted) return;
+    if (!config.available) {
+      reset('');
+      startLegacyVoiceSearch(button);
+      return;
+    }
+    let audioAtLimit;
+    const capture = await openCapture(request.signal, (level, seconds) => {
+      meter.value = level;
+      elapsed.textContent = '0:' + String(Math.floor(seconds)).padStart(2, '0');
+    }, () => {
+      audioAtLimit = capture.finish();
+      meter.value = 0;
+      setPhase('recording', 'Đã thu 12 giây. Bấm mic để tìm.', 'Tìm phim từ đoạn đã thu');
+    });
+    if (request.signal.aborted) return;
+    session.submit = async () => {
+      session.submit = null;
+      const audio = audioAtLimit || capture.finish();
+      if (!audio) {
+        reset('Đoạn thu quá ngắn. Hãy nói trọn tên phim rồi bấm lại.');
+        return;
+      }
+      setPhase('processing', 'Đang nhận dạng tên phim…', 'Đang nhận dạng');
+      try {
+        const result = await api('/api/voice/transcribe', {
+          method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: audio, signal: request.signal
+        });
+        if (request.signal.aborted) return;
+        const query = result.text?.trim().slice(0, 160);
+        if (!query) {
+          reset('Chưa nghe rõ tên phim. Hãy thử lại hoặc nhập tên phim.');
+          return;
+        }
+        reset('');
+        if (!input.isConnected) return;
+        changeSearch(query, { immediate: true, fromVoice: true });
+        notice.textContent = 'Đã nghe “' + query + '”. Bạn có thể sửa tên phim nếu cần.';
+        notice.hidden = false;
+      } catch (error) {
+        if (request.signal.aborted) return;
+        reset(error.status === 429 ? 'Mic đang xử lý một lượt tìm khác. Hãy thử lại sau ít giây.'
+          : 'Chưa nhận dạng được tên phim. Hãy thử lại hoặc nhập tên phim.');
+      }
+    };
+    setPhase('recording', 'Đang nghe. Bấm mic lần nữa để tìm.', 'Dừng và tìm phim');
+    button.focus({ preventScroll: true });
+  } catch (error) {
+    if (request.signal.aborted) return;
+    reset(error.name === 'NotAllowedError' ? 'Hãy cho phép dùng mic rồi thử lại.'
+      : 'Mic chưa sẵn sàng. Bạn vẫn có thể nhập tên phim.');
+  }
+}
+
+function startLegacyVoiceSearch(button) {
   const input = document.getElementById('search-box');
   const status = document.getElementById('voice-status');
   const voiceIcon = button.querySelector('[data-voice-icon]');
@@ -762,8 +883,18 @@ async function runSearch(query) {
   state.searchRequest = request;
   const isCurrent = () => output.isConnected && !request.signal.aborted && document.getElementById('search-box')?.value.trim() === query;
   try {
-    const { items, suggestion } = await api(`/api/search?q=${encodeURIComponent(query)}`, { signal: request.signal });
+    const result = await api(`/api/search?q=${encodeURIComponent(query)}`, { signal: request.signal });
     if (!isCurrent()) return;
+    const { items } = result;
+    let { suggestion } = result;
+    if (!suggestion && state.voiceQuery === query && items.length) {
+      const comparable = title => String(title || '').normalize('NFC').toLocaleLowerCase('vi')
+        .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+      const first = items[0];
+      if (![first.name, first.originalName].some(title => comparable(title) === comparable(query))) {
+        suggestion = first.name;
+      }
+    }
     state.searchResultQuery = query;
     state.searchResults = items;
     state.searchSuggestion = suggestion;

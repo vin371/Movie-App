@@ -657,9 +657,42 @@ button .icon { width: 18px; height: 18px; }
 
 .audio-direct { justify-self: stretch; min-height: 50px; }
 .audio-selected { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; color: var(--accent); }
-.voice-button { flex: none; width: 44px; padding: 0; color: var(--accent); background: var(--accent-surface); }
+.voice-button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--accent);
+  background: var(--accent-surface);
+}
 .voice-button[aria-pressed="true"] { color: var(--accent-ink); background: var(--accent); }
-.voice-status { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+.voice-button[data-voice-state="processing"] { color: var(--muted); }
+.voice-button .icon { width: 18px; height: 18px; }
+.voice-session {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.voice-session-copy { min-width: 0; }
+.voice-session-copy strong { display: block; font-size: .875rem; line-height: 1.5; }
+.voice-session button { flex: none; min-height: 44px; padding-inline: 12px; }
+.voice-meter { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums; }
+.voice-meter meter { width: min(96px, 26vw); height: 8px; appearance: none; }
+.voice-meter meter::-webkit-meter-bar { height: 8px; border: 0; border-radius: 4px; background: var(--line); }
+.voice-meter meter::-webkit-meter-optimum-value { border-radius: 4px; background: var(--accent); }
+.voice-meter meter::-moz-meter-bar { border-radius: 4px; background: var(--accent); }
+.voice-session:not([data-phase="recording"]) .voice-meter { visibility: hidden; }
+.voice-status { margin: 12px 0 0; color: var(--muted); font-size: .875rem; line-height: 1.5; }
+@media (max-width: 420px) { .search-page .search-control { gap: 8px; padding-inline: 12px 4px; } }
 @media (max-width: 720px) {
   .section-head .section-controls { display: none; }
 

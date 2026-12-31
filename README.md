@@ -189,3 +189,10 @@ CPMV Play 2.0 để cập nhật tại chỗ, không gỡ bản cũ hay xóa d�
 Chỉ cập nhật web thì splash native chưa có trên APK đã cài.
 
 Render Blueprint khai báo Static Site độc lập cho launcher; xác minh URL thật trong Dashboard sau khi đồng bộ. Static Site dùng hạn mức băng thông và build của workspace. Logo TMDB là bản chính thức, không chỉnh sửa: https://www.themoviedb.org/about/logos-attribution ; tuân thủ điều khoản sử dụng của nguồn.
+
+
+### Tìm phim bằng PhoWhisper-small trên máy
+
+Chạy `uv run --python 3.12 --script scripts/phowhisper.py` với biến `PHOWHISPER_PORT=7020`, rồi đặt cùng biến khi chạy máy chủ CPMV Play bằng `npm start`. Worker tải bản PhoWhisper-small INT8 ở lần chạy đầu, chỉ lắng nghe ở loopback và xử lý WAV trong bộ nhớ. Khi chưa cấu hình worker, app tiếp tục dùng cách nhận dạng tích hợp sẵn. Android WebView cần bản có hỗ trợ cấp quyền ghi âm; `/app` trong trình duyệt hỗ trợ mic ngay trên localhost.
+
+Mô hình dựa trên [PhoWhisper của VinAI Research](https://github.com/VinAIResearch/PhoWhisper), dùng [bản chuyển đổi CTranslate2 INT8](https://huggingface.co/mrdoanit/PhoWhisper-small-ct2-int8).

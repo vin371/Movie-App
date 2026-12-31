@@ -4,6 +4,7 @@ const express = require('express');
 const cors = require('cors');
 const path = require('node:path');
 const routes = require('./src/routes');
+const { voiceRouter } = require('./src/voice-routes');
 const { CONFIG } = require('./src/config');
 
 const app = express();
@@ -17,6 +18,8 @@ app.use((req, res, next) => {
   }
   next();
 });
+app.use('/api/voice', voiceRouter());
+app.get('/voice-capture.js', (_req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(__dirname, 'public', 'voice-capture.js')));
 app.use('/pwa', express.static(path.join(web, 'pwa')));
 app.use('/pwa', express.static(path.join(__dirname, 'public/pwa')));
 app.get('/sw.js', (req, res) => {

@@ -21,6 +21,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -45,6 +46,7 @@ public class MainActivity extends Activity {
   private static final String APP_URL = APP_ORIGIN + "/app";
   private static final int VOICE_SEARCH = 41;
   private static final int VOICE_PERMISSION = 42;
+  private static final int WEB_MIC_PERMISSION = 43;
   private FrameLayout root;
   private FrameLayout fullscreenContainer;
   private WebView web;
@@ -78,6 +80,13 @@ public class MainActivity extends Activity {
   private String voiceRequest;
   private String systemVoiceRequest;
   private SpeechRecognizer recognizer;
+  private PermissionRequest pendingWebMic;
+
+  private boolean canGrantWebMic(PermissionRequest request) {
+    String loaded = web == null ? null : web.getUrl();
+    return APP_ORIGIN.equals(request.getOrigin().toString())
+        && loaded != null && safeRetryUrl(loaded).equals(loaded);
+  }
 
   private void installVoiceSearch() {
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
@@ -167,6 +176,16 @@ public class MainActivity extends Activity {
   @Override
   public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
     super.onRequestPermissionsResult(requestCode, permissions, results);
+    if (requestCode == WEB_MIC_PERMISSION) {
+      PermissionRequest request = pendingWebMic;
+      pendingWebMic = null;
+      if (request != null) {
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED && canGrantWebMic(request)) {
+          request.grant(new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE });
+        } else request.deny();
+      }
+      return;
+    }
     if (requestCode != VOICE_PERMISSION || voiceReply == null) return;
     if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
       listenForMovie();
@@ -218,6 +237,8 @@ public class MainActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    if (pendingWebMic != null) pendingWebMic.deny();
+    pendingWebMic = null;
     voiceReply = null;
     voiceRequest = null;
     if (startupTick != null && web != null) web.removeCallbacks(startupTick);
@@ -226,6 +247,9 @@ public class MainActivity extends Activity {
   }
 
   public final class PlayerBridge {
+    @JavascriptInterface
+    public boolean supportsVoiceCapture() { return true; }
+
     @JavascriptInterface
     public void openTrailer(String videoId) {
       if (videoId == null || !videoId.matches("[A-Za-z0-9_-]{11}")) return;
@@ -447,6 +471,27 @@ public class MainActivity extends Activity {
     });
 
     web.setWebChromeClient(new WebChromeClient() {
+      @Override
+      public void onPermissionRequest(PermissionRequest request) {
+        String[] resources = request.getResources();
+        if (!canGrantWebMic(request) || resources.length != 1 ||
+            !PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resources[0]) || pendingWebMic != null) {
+          request.deny();
+          return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+          request.grant(new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE });
+        } else {
+          pendingWebMic = request;
+          requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, WEB_MIC_PERMISSION);
+        }
+      }
+
+      @Override
+      public void onPermissionRequestCanceled(PermissionRequest request) {
+        if (pendingWebMic == request) pendingWebMic = null;
+      }
+
       @Override
       public void onShowCustomView(View view, CustomViewCallback callback) {
         if (customView != null) {

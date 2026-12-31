@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const { renderToStaticMarkup } = require('react-dom/server');
 const UI = require('../dist/render-web.cjs');
 
-function fixture() {
+function fixture({ capture = require('../src/voice-capture') } = {}) {
   const elements = new Map();
   function element() {
     return { innerHTML: '', hidden: false, textContent: '', dataset: {},
@@ -16,6 +16,7 @@ function fixture() {
   const context = vm.createContext({
     require: module => {
       if (module === './web-ui.jsx') return UI;
+      if (module === './voice-capture') return capture;
       if (module === './frontend-experience') return require('../src/frontend-experience');
       if (module === './web-renderer') return {
         render: (target, content) => { target.innerHTML = renderToStaticMarkup(content); },
@@ -456,4 +457,38 @@ test('pressing the pending episode repeatedly keeps one lookup and a later selec
   requests[0].resolve({ ok: true, json: async () => ({ streams: [source] }) });
   await first;
   assert.deepEqual(Array.from(f.run('played')), ['ep3']);
+});
+
+test('PhoWhisper mic starts on the first click and sends audio only on the second click', async () => {
+  const audio = new ArrayBuffer(100);
+  const calls = [];
+  const f = fixture({ capture: { openCapture: async () => ({ finish: () => audio }) } });
+  f.context.AudioContext = function () {};
+  f.context.AudioWorkletNode = function () {};
+  f.context.navigator.mediaDevices = { getUserMedia() {} };
+  f.context.fetch = async (path, options) => {
+    calls.push({ path, options });
+    return { ok: true, json: async () => path.endsWith('status') ? { available: true } : { text: 'Đảo Hải Tạc' } };
+  };
+  f.run(`state.view='search'; query=null; changeSearch=(text)=>{query=text};
+    document.getElementById('search-box').isConnected=true;
+    button=document.getElementById('voice-button');`);
+  await f.run('startVoiceSearch(button)');
+  assert.equal(calls.length, 1);
+  assert.equal(f.elements.get('voice-session').dataset.phase, 'recording');
+  await f.run('startVoiceSearch(button)');
+  assert.equal(calls[1].options.method, 'POST');
+  assert.equal(calls[1].options.body, audio);
+  assert.equal(f.run('query'), 'Đảo Hải Tạc');
+  assert.equal(f.elements.get('voice-session').hidden, true);
+});
+
+test('voice search suggests the nearest title when the recognised spelling differs', async () => {
+  const f = fixture();
+  f.context.fetch = async () => ({ ok: true, json: async () => ({
+    items: [{ id: 'kk_dao-hai-tac', name: 'Đảo Hải Tặc', type: 'series', originalName: 'One Piece' }]
+  }) });
+  f.run("state.view='search'; state.voiceQuery='Đảo Hải Tạc'; document.getElementById('search-box').value='Đảo Hải Tạc'; document.getElementById('search-results').isConnected=true;");
+  await f.run("runSearch('Đảo Hải Tạc')");
+  assert.equal(f.run('state.searchSuggestion'), 'Đảo Hải Tặc');
 });

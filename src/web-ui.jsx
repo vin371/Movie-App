@@ -772,6 +772,16 @@ export function SearchPage({ query }) {
         <span className="inline-content" data-voice-icon><Icon name="mic" /></span>
       </Pressable>
     </div>
+    <div className="voice-session" id="voice-session" hidden>
+      <div className="voice-session-copy">
+        <strong id="voice-session-status" role="status" />
+        <div className="voice-meter">
+          <meter id="voice-level" aria-label="Mức âm lượng mic" min="0" max="1" value="0" />
+          <span id="voice-elapsed" aria-hidden="true">0:00</span>
+        </div>
+      </div>
+      <Button className="secondary" id="voice-cancel">Hủy</Button>
+    </div>
     <p className="voice-status" id="voice-status" role="status" hidden /></header>
     <div id="search-results" />
   </div>;
